@@ -329,6 +329,27 @@ class HazkeyState : public InputContextProperty {
      */
     bool isAltDigitKeyEvent(const KeyEvent& keyEvent);
 
+    /** @brief [Ctrl] + 予測候補直接選択キー列のキーか判定し、候補番号を求める
+     *  @param keyEvent 判定対象のイベント
+     *  @return 該当する場合はページ内の候補番号 (0始まり)、該当しない場合はstd::nullopt
+     *  @note 設定文字列の先頭から順に候補1番、2番…へ割り当てる。大文字・小文字は区別しない
+     */
+    std::optional<int> predictionSelectIndex(const KeyEvent& keyEvent) const;
+
+    /** @brief ページ内の指定番号の候補を選択して確定する
+     *  @param candidateList 対象の候補リスト
+     *  @param localIndex ページ内の候補番号 (0始まり)
+     *  @return 範囲内の候補を選択して確定した場合はtrue
+     */
+    bool selectCandidateAtPageIndex(
+        std::shared_ptr<HazkeyCandidateList> candidateList, int localIndex);
+
+    /** @brief 設定可能な直接変換ホットキー (ひらがな・カタカナ・英数) を処理する
+     *  @param keyEvent 対象イベント
+     *  @return いずれかのホットキーに該当して直接変換した場合はtrue
+     */
+    bool conversionHotkeyHandler(KeyEvent& keyEvent);
+
     // 入力・候補状態
     bool isClauseBoundaryAdjusting_ = false;  ///< 文節境界を調整中か
     bool isDirectConversionMode_ = false;     ///< 直接変換後の入力状態か
@@ -346,6 +367,12 @@ class HazkeyState : public InputContextProperty {
     fcitx::Key deleteLearningHotkey_{"Control+D"};     ///< [Ctrl] + [D]学習データ削除ホットキー
     fcitx::Key kanaCycleHotkey_{"Muhenkan"};           ///< [無変換]カナ種切替ホットキー (無効なキーは無効化を表す)
     fcitx::Key undoCommitHotkey_{"Control+Alt+U"};     ///< [Ctrl] + [Alt] + [U]確定取消ホットキー (無効なキーは無効化を表す)
+    std::string predictionSelectKeys_;                 ///< [Ctrl] + 指定キーで予測候補を直接選択するキー列 (空は無効)
+    fcitx::Key hiraganaHotkey_{"F6"};                  ///< ひらがな直接変換ホットキー (無効なキーは無効化を表す)
+    fcitx::Key katakanaFullwidthHotkey_{"F7"};         ///< 全角カタカナ直接変換ホットキー (無効なキーは無効化を表す)
+    fcitx::Key katakanaHalfwidthHotkey_{"F8"};         ///< 半角カタカナ直接変換ホットキー (無効なキーは無効化を表す)
+    fcitx::Key rawFullwidthHotkey_{"F9"};              ///< 全角英数字直接変換ホットキー (無効なキーは無効化を表す)
+    fcitx::Key rawHalfwidthHotkey_{"F10"};             ///< 半角英数字直接変換ホットキー (無効なキーは無効化を表す)
     std::optional<hazkey::frontend::LastCommitWindow> lastCommit_;  ///< 直前全確定の取消窓 (1件のみ保持)
     bool lastCommitNeedsReport_ = false;  ///< 取消窓が確定後の周辺テキスト報告を待つか
     std::uint64_t surroundingReportSerial_ = 0;  ///< 周辺テキストの更新報告の通番

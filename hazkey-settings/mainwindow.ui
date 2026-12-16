@@ -379,6 +379,154 @@ Clear the field to disable it.</string>
                  </property>
                 </widget>
                </item>
+               <item row="10" column="0">
+                <widget class="QLabel" name="predictionSelectKeysLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Prediction select keys (Ctrl + key)</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="10" column="1">
+                <widget class="QLineEdit" name="predictionSelectKeys">
+                 <property name="toolTip">
+                  <string>Keys for selecting prediction candidates directly with Ctrl.
+The first character selects the 1st candidate, the second the 2nd, and so on (e.g. JKL;M,./).
+ASCII characters only, case-insensitive. Clear the field to disable it.</string>
+                 </property>
+                 <property name="placeholderText">
+                  <string>e.g. JKL;M,./</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="11" column="0">
+                <widget class="QLabel" name="hiraganaHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Hiragana conversion hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="11" column="1">
+                <widget class="QKeySequenceEdit" name="hiraganaHotkey">
+                 <property name="toolTip">
+                  <string>Converts the whole composing text to hiragana.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="12" column="0">
+                <widget class="QLabel" name="katakanaFullwidthHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Full-width katakana conversion hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="12" column="1">
+                <widget class="QKeySequenceEdit" name="katakanaFullwidthHotkey">
+                 <property name="toolTip">
+                  <string>Converts the whole composing text to full-width katakana.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="13" column="0">
+                <widget class="QLabel" name="katakanaHalfwidthHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Half-width katakana conversion hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="13" column="1">
+                <widget class="QKeySequenceEdit" name="katakanaHalfwidthHotkey">
+                 <property name="toolTip">
+                  <string>Converts the whole composing text to half-width katakana.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="14" column="0">
+                <widget class="QLabel" name="rawFullwidthHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Full-width alphanumeric conversion hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="14" column="1">
+                <widget class="QKeySequenceEdit" name="rawFullwidthHotkey">
+                 <property name="toolTip">
+                  <string>Converts the whole composing text to full-width alphanumeric characters.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="15" column="0">
+                <widget class="QLabel" name="rawHalfwidthHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Half-width alphanumeric conversion hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="15" column="1">
+                <widget class="QKeySequenceEdit" name="rawHalfwidthHotkey">
+                 <property name="toolTip">
+                  <string>Converts the whole composing text to half-width alphanumeric characters.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
              </layout>
            </item>
            <item>

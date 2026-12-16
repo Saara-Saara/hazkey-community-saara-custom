@@ -276,6 +276,37 @@ message Profile {
     // - Note: デフォルトは3秒。範囲は1〜60秒
     // - Note: GPUがスリープするまでの時間 (例: Radeon RX 550では5秒) より短くする
     optional int32 zenzai_gpu_keepalive_seconds = 139;
+
+    // 予測候補を[Ctrl] + 指定キーで直接選択して確定するためのキー列
+    //
+    // - Note: 先頭の文字から順に予測候補の1番、2番…へ割り当てる (例: "JKL;M,./" なら[Ctrl] + [J]が1番)
+    // - Note: ASCII文字のみ。大文字・小文字は区別しない。フィールドが無い場合と空文字列の場合は無効
+    optional string prediction_select_keys = 140;
+
+    // 組成全体をひらがなへ直接変換するホットキー
+    //
+    // - Note: フィールドが無い場合は[F6]キー、空文字列の場合は無効
+    optional string hiragana_hotkey = 141;
+
+    // 組成全体を全角カタカナへ直接変換するホットキー
+    //
+    // - Note: フィールドが無い場合は[F7]キー、空文字列の場合は無効
+    optional string katakana_fullwidth_hotkey = 142;
+
+    // 組成全体を半角カタカナへ直接変換するホットキー
+    //
+    // - Note: フィールドが無い場合は[F8]キー、空文字列の場合は無効
+    optional string katakana_halfwidth_hotkey = 143;
+
+    // 組成全体を全角英数字へ直接変換するホットキー
+    //
+    // - Note: フィールドが無い場合は[F9]キー、空文字列の場合は無効
+    optional string raw_fullwidth_hotkey = 144;
+
+    // 組成全体を半角英数字へ直接変換するホットキー
+    //
+    // - Note: フィールドが無い場合は[F10]キー、空文字列の場合は無効
+    optional string raw_halfwidth_hotkey = 145;
 }
 
 // リクエスト用メッセージ

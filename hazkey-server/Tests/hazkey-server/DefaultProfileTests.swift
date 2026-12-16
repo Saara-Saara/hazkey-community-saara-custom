@@ -21,6 +21,12 @@ final class DefaultProfileTests: XCTestCase {
         XCTAssertEqual(profile.acceptPredictionHotkey, "F5")
         XCTAssertEqual(profile.zenzaiToggleHotkey, "Control+Alt+Z")
         XCTAssertEqual(profile.undoCommitHotkey, "Control+Alt+U")
+        XCTAssertEqual(profile.predictionSelectKeys, "")
+        XCTAssertEqual(profile.hiraganaHotkey, "F6")
+        XCTAssertEqual(profile.katakanaFullwidthHotkey, "F7")
+        XCTAssertEqual(profile.katakanaHalfwidthHotkey, "F8")
+        XCTAssertEqual(profile.rawFullwidthHotkey, "F9")
+        XCTAssertEqual(profile.rawHalfwidthHotkey, "F10")
     }
 
     /// 既定プロファイルの機能トグルと入力設定が既定値のままであることを検証する

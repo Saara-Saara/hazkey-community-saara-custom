@@ -352,9 +352,9 @@ void HazkeyState::noPreeditKeyEvent(KeyEvent& event) {
                 // 持ち越しを捨てた後でも空白を次の組成の左文脈へ残せるよう、確定前に周辺テキストを固定する
                 // サーバへの送信は次の組成の開始時に任せる
                 freezeSurroundingText();
-                ic_->commitString(" ");
+                ic_->commitString("　");
                 // 確定直後のアプリケーションの周辺テキストは確定を反映していないため、次の組成の左文脈へ確定文字を残す
-                surroundingFreeze_.appendCommitted(" ");
+                surroundingFreeze_.appendCommitted("　");
                 reset();
             } else {
                 // Zenzaiの左文脈を最新に保つ
@@ -407,6 +407,27 @@ void HazkeyState::preeditKeyEvent(
     // カナ種切替キーは、[F6]～[F10]等の固定キーへ割り当てた場合も優先する
     if (kanaCycleHotkey_.isValid() && key.check(kanaCycleHotkey_)) {
         directCharactorConversion(ConversionMode::KanaCycle);
+        return event.filterAndAccept();
+    }
+
+    // [Ctrl] + 指定キーで予測候補を直接選択して確定する
+    // 予測候補リストが無い場合は、[Ctrl]系ショートカット等の通常処理へ回す
+    if (PredictCandidateList != nullptr) {
+        if (const auto localIndex = predictionSelectIndex(event)) {
+            // 古い候補ではなく、最新のリストから選択する
+            flushPendingRefresh();
+            auto freshList =
+                std::dynamic_pointer_cast<HazkeyCandidateList>(
+                    ic_->inputPanel().candidateList());
+            if (freshList != nullptr) {
+                selectCandidateAtPageIndex(freshList, *localIndex);
+            }
+            return event.filterAndAccept();
+        }
+    }
+
+    // 設定可能な直接変換ホットキーは、[F6]～[F10]等の固定キーへ割り当てた場合も優先する
+    if (conversionHotkeyHandler(event)) {
         return event.filterAndAccept();
     }
 
@@ -470,17 +491,17 @@ void HazkeyState::preeditKeyEvent(
         case FcitxKey_space:
             if (!isDirectConversionMode_ &&
                 event.key().states() == KeyState::Shift) {
+                // [Shift] + [Space]は全角スペースを組成へ入れる
+                // キーマップの設定に依らず全角にするため、キーマップを適用しない
                 // Zenzaiの左文脈を最新に保つ
                 updateSurroundingText();
-                engine_->server().inputChar(" ");
+                engine_->server().inputChar("　", /*bypassKeymap=*/true);
                 refreshAfterComposingEdit();
-            } else {
-                showNonPredictCandidateList();
+                break;
             }
-            break;
-        case FcitxKey_Henkan:
-            showNonPredictCandidateList();
-            break;
+            // [Space]は通常変換ではなく、[Tab]と同じく予測候補リストへフォーカスする
+            // 通常変換は変換キー ([Henkan]) で行う
+            [[fallthrough]];
         case FcitxKey_Up:
         case FcitxKey_Down:
         case FcitxKey_Tab:
@@ -500,6 +521,9 @@ void HazkeyState::preeditKeyEvent(
                     showNonPredictCandidateList();
                 }
             }
+            break;
+        case FcitxKey_Henkan:
+            showNonPredictCandidateList();
             break;
         case FcitxKey_Left:
             if (key.states() == KeyState::Shift) {
@@ -545,16 +569,9 @@ void HazkeyState::preeditKeyEvent(
                         std::dynamic_pointer_cast<HazkeyCandidateList>(
                             ic_->inputPanel().candidateList());
                     if (freshList != nullptr) {
-                        const int localIndex =
-                            static_cast<int>(keysym - FcitxKey_1);
-                        // 最終ページは、候補数がページサイズに満たないため、実在する候補の範囲で選択する
-                        // 範囲外を許すと、選択が失敗しても古いカーソル位置の候補を確定してしまう
-                        if (HazkeyCandidateList::pageLocalIndexInRange(
-                                freshList->pageSize(), freshList->totalSize(),
-                                freshList->currentPage(), localIndex)) {
-                            freshList->setCursorIndex(localIndex);
-                            candidateCompleteHandler(freshList);
-                        }
+                        selectCandidateAtPageIndex(
+                            freshList,
+                            static_cast<int>(keysym - FcitxKey_1));
                     }
                 }
             } else if (isPassthroughKeypadCharEvent(event)) {
@@ -593,6 +610,73 @@ bool HazkeyState::isAltDigitKeyEvent(const KeyEvent& event) {
     return false;
 }
 
+/** @brief [Ctrl] + 予測候補直接選択キー列のキーか判定し、候補番号を求める */
+std::optional<int> HazkeyState::predictionSelectIndex(
+    const KeyEvent& event) const {
+    if (predictionSelectKeys_.empty() ||
+        event.key().states() != KeyState::Ctrl) {
+        return std::nullopt;
+    }
+    // ASCII範囲のkeysymは文字コードと一致する
+    // [Ctrl] + [M]等が[Return]と区別できるかは、fcitx5へ届くkeysym次第
+    const auto sym = static_cast<uint32_t>(event.key().sym());
+    if (sym < 0x21 || sym > 0x7e) {
+        return std::nullopt;
+    }
+    char pressed = static_cast<char>(sym);
+    if (pressed >= 'A' && pressed <= 'Z') {
+        pressed = static_cast<char>(pressed - 'A' + 'a');
+    }
+    for (size_t i = 0; i < predictionSelectKeys_.size(); ++i) {
+        char assigned = predictionSelectKeys_[i];
+        if (assigned >= 'A' && assigned <= 'Z') {
+            assigned = static_cast<char>(assigned - 'A' + 'a');
+        }
+        if (assigned == pressed) {
+            return static_cast<int>(i);
+        }
+    }
+    return std::nullopt;
+}
+
+/** @brief ページ内の指定番号の候補を選択して確定する */
+bool HazkeyState::selectCandidateAtPageIndex(
+    std::shared_ptr<HazkeyCandidateList> candidateList, int localIndex) {
+    // 最終ページは、候補数がページサイズに満たないため、実在する候補の範囲で選択する
+    // 範囲外を許すと、選択が失敗しても古いカーソル位置の候補を確定してしまう
+    if (!HazkeyCandidateList::pageLocalIndexInRange(
+            candidateList->pageSize(), candidateList->totalSize(),
+            candidateList->currentPage(), localIndex)) {
+        return false;
+    }
+    candidateList->setCursorIndex(localIndex);
+    candidateCompleteHandler(candidateList);
+    return true;
+}
+
+/** @brief 設定可能な直接変換ホットキー (ひらがな・カタカナ・英数) を処理する */
+bool HazkeyState::conversionHotkeyHandler(KeyEvent& event) {
+    const auto key = event.key();
+    if (hiraganaHotkey_.isValid() && key.check(hiraganaHotkey_)) {
+        directCharactorConversion(ConversionMode::Hiragana);
+    } else if (katakanaFullwidthHotkey_.isValid() &&
+               key.check(katakanaFullwidthHotkey_)) {
+        directCharactorConversion(ConversionMode::KatakanaFullwidth);
+    } else if (katakanaHalfwidthHotkey_.isValid() &&
+               key.check(katakanaHalfwidthHotkey_)) {
+        directCharactorConversion(ConversionMode::KatakanaHalfwidth);
+    } else if (rawFullwidthHotkey_.isValid() &&
+               key.check(rawFullwidthHotkey_)) {
+        directCharactorConversion(ConversionMode::RawFullwidth);
+    } else if (rawHalfwidthHotkey_.isValid() &&
+               key.check(rawHalfwidthHotkey_)) {
+        directCharactorConversion(ConversionMode::RawHalfwidth);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /** @brief 候補リストにフォーカスがある状態のキーイベントを処理する */
 void HazkeyState::candidateKeyEvent(
     KeyEvent& event, std::shared_ptr<HazkeyCandidateList> candidateList) {
@@ -619,6 +703,17 @@ void HazkeyState::candidateKeyEvent(
     // カナ種切替は、学習データ削除キーと予測候補受入キーの後に判定する
     if (kanaCycleHotkey_.isValid() && key.check(kanaCycleHotkey_)) {
         directCharactorConversion(ConversionMode::KanaCycle);
+        return event.filterAndAccept();
+    }
+
+    // [Ctrl] + 指定キーで表示中の候補を直接選択して確定する
+    if (const auto localIndex = predictionSelectIndex(event)) {
+        selectCandidateAtPageIndex(candidateList, *localIndex);
+        return event.filterAndAccept();
+    }
+
+    // 設定可能な直接変換ホットキーは、[F6]～[F10]等の固定キーへ割り当てた場合も優先する
+    if (conversionHotkeyHandler(event)) {
         return event.filterAndAccept();
     }
 
@@ -689,13 +784,8 @@ void HazkeyState::candidateKeyEvent(
                     return event.filter();
                 }
             } else if (isAltDigitKeyEvent(event)) {
-                const int localIndex = static_cast<int>(keysym - FcitxKey_1);
-                if (HazkeyCandidateList::pageLocalIndexInRange(
-                        candidateList->pageSize(), candidateList->totalSize(),
-                        candidateList->currentPage(), localIndex)) {
-                    candidateList->setCursorIndex(localIndex);
-                    candidateCompleteHandler(candidateList);
-                }
+                selectCandidateAtPageIndex(
+                    candidateList, static_cast<int>(keysym - FcitxKey_1));
             } else if (const auto localIndex =
                            candidateDigitPageLocalIndex(event.rawKey())) {
                 if (HazkeyCandidateList::pageLocalIndexInRange(
@@ -830,6 +920,24 @@ void HazkeyState::loadServerProfile() {
     undoCommitHotkey_ = profile.has_undo_commit_hotkey()
                             ? Key(profile.undo_commit_hotkey())
                             : Key("Control+Alt+U");
+    // 予測候補直接選択のキー列は、欠落・空文字列のどちらも無効
+    predictionSelectKeys_ = profile.prediction_select_keys();
+    // 直接変換ホットキーも、フィールドが無い場合 (旧サーバ) に既定値を使い、空文字列の場合は無効にする
+    hiraganaHotkey_ = profile.has_hiragana_hotkey()
+                          ? Key(profile.hiragana_hotkey())
+                          : Key("F6");
+    katakanaFullwidthHotkey_ = profile.has_katakana_fullwidth_hotkey()
+                                   ? Key(profile.katakana_fullwidth_hotkey())
+                                   : Key("F7");
+    katakanaHalfwidthHotkey_ = profile.has_katakana_halfwidth_hotkey()
+                                   ? Key(profile.katakana_halfwidth_hotkey())
+                                   : Key("F8");
+    rawFullwidthHotkey_ = profile.has_raw_fullwidth_hotkey()
+                              ? Key(profile.raw_fullwidth_hotkey())
+                              : Key("F9");
+    rawHalfwidthHotkey_ = profile.has_raw_halfwidth_hotkey()
+                              ? Key(profile.raw_halfwidth_hotkey())
+                              : Key("F10");
     candidateDigitSelectAndCommit_ = true;
     if (profile.has_candidate_digit_key_action()) {
         switch (profile.candidate_digit_key_action()) {

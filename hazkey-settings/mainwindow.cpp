@@ -335,6 +335,12 @@ QString MainWindow::uiStateKey() const {
     state.insert("zenzaiToggleHotkey", ui_->zenzaiToggleHotkey->keySequence().toString());
     state.insert("kanaCycleHotkey", ui_->kanaCycleHotkey->keySequence().toString());
     state.insert("undoCommitHotkey", ui_->undoCommitHotkey->keySequence().toString());
+    state.insert("predictionSelectKeys", ui_->predictionSelectKeys->text());
+    state.insert("hiraganaHotkey", ui_->hiraganaHotkey->keySequence().toString());
+    state.insert("katakanaFullwidthHotkey", ui_->katakanaFullwidthHotkey->keySequence().toString());
+    state.insert("katakanaHalfwidthHotkey", ui_->katakanaHalfwidthHotkey->keySequence().toString());
+    state.insert("rawFullwidthHotkey", ui_->rawFullwidthHotkey->keySequence().toString());
+    state.insert("rawHalfwidthHotkey", ui_->rawHalfwidthHotkey->keySequence().toString());
     state.insert("zenzaiBackendDevice", ui_->zenzaiBackendDevice->currentData().toString());
     // 有効な入力テーブルを順序付きで格納する (名前+組込フラグ)
     state.insert("enabledTables", enabledListState(ui_->enabledTableList));
@@ -570,6 +576,20 @@ void MainWindow::connectSignals() {
             [this](const QKeySequence&) { recomputeDirtyState(); });
     connect(ui_->undoCommitHotkey, &QKeySequenceEdit::keySequenceChanged, this,
             [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->predictionSelectKeys, &QLineEdit::textChanged, this,
+            [this](const QString&) { recomputeDirtyState(); });
+    connect(ui_->hiraganaHotkey, &QKeySequenceEdit::keySequenceChanged, this,
+            [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->katakanaFullwidthHotkey,
+            &QKeySequenceEdit::keySequenceChanged, this,
+            [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->katakanaHalfwidthHotkey,
+            &QKeySequenceEdit::keySequenceChanged, this,
+            [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->rawFullwidthHotkey, &QKeySequenceEdit::keySequenceChanged,
+            this, [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->rawHalfwidthHotkey, &QKeySequenceEdit::keySequenceChanged,
+            this, [this](const QKeySequence&) { recomputeDirtyState(); });
 }
 
 void MainWindow::onButtonClicked(QAbstractButton* button) {
@@ -1163,6 +1183,58 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
             qKeySequenceFromFcitxKeyString(fcitxUndoCommitStr));
     }
 
+    // 予測候補直接選択のキー列 (空文字列は無効)
+    SET_LINEEDIT(ui_->predictionSelectKeys,
+                 currentProfile_->prediction_select_keys(), "");
+
+    // 直接変換ホットキー
+    // 空文字列は無効を表すため既定値で置き換えない
+    // フィールドが無い場合 (旧サーバ) だけ、クライアントと同じ既定値を表示する
+    {
+        const QString fcitxHiraganaStr =
+            currentProfile_->has_hiragana_hotkey()
+                ? QString::fromStdString(currentProfile_->hiragana_hotkey())
+                : QStringLiteral("F6");
+        ui_->hiraganaHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxHiraganaStr));
+    }
+    {
+        const QString fcitxKatakanaFullwidthStr =
+            currentProfile_->has_katakana_fullwidth_hotkey()
+                ? QString::fromStdString(
+                      currentProfile_->katakana_fullwidth_hotkey())
+                : QStringLiteral("F7");
+        ui_->katakanaFullwidthHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxKatakanaFullwidthStr));
+    }
+    {
+        const QString fcitxKatakanaHalfwidthStr =
+            currentProfile_->has_katakana_halfwidth_hotkey()
+                ? QString::fromStdString(
+                      currentProfile_->katakana_halfwidth_hotkey())
+                : QStringLiteral("F8");
+        ui_->katakanaHalfwidthHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxKatakanaHalfwidthStr));
+    }
+    {
+        const QString fcitxRawFullwidthStr =
+            currentProfile_->has_raw_fullwidth_hotkey()
+                ? QString::fromStdString(
+                      currentProfile_->raw_fullwidth_hotkey())
+                : QStringLiteral("F9");
+        ui_->rawFullwidthHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxRawFullwidthStr));
+    }
+    {
+        const QString fcitxRawHalfwidthStr =
+            currentProfile_->has_raw_halfwidth_hotkey()
+                ? QString::fromStdString(
+                      currentProfile_->raw_halfwidth_hotkey())
+                : QStringLiteral("F10");
+        ui_->rawHalfwidthHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxRawHalfwidthStr));
+    }
+
     // 入力テーブル設定を読み込む
     loadInputTables();
 
@@ -1315,6 +1387,25 @@ bool MainWindow::saveCurrentConfig() {
             .toStdString());
     currentProfile_->set_undo_commit_hotkey(
         fcitxKeyStringFromQKeySequence(ui_->undoCommitHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_prediction_select_keys(
+        GET_LINEEDIT_STRING(ui_->predictionSelectKeys));
+    currentProfile_->set_hiragana_hotkey(
+        fcitxKeyStringFromQKeySequence(ui_->hiraganaHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_katakana_fullwidth_hotkey(
+        fcitxKeyStringFromQKeySequence(
+            ui_->katakanaFullwidthHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_katakana_halfwidth_hotkey(
+        fcitxKeyStringFromQKeySequence(
+            ui_->katakanaHalfwidthHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_raw_fullwidth_hotkey(
+        fcitxKeyStringFromQKeySequence(ui_->rawFullwidthHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_raw_halfwidth_hotkey(
+        fcitxKeyStringFromQKeySequence(ui_->rawHalfwidthHotkey->keySequence())
             .toStdString());
 
     // AIモデルバックエンドデバイスを保存する

@@ -540,6 +540,12 @@ class HazkeyServerConfig {
         newConf.zenzaiToggleHotkey = "Control+Alt+Z"
         newConf.kanaCycleHotkey = "Muhenkan"
         newConf.undoCommitHotkey = "Control+Alt+U"
+        newConf.predictionSelectKeys = ""
+        newConf.hiraganaHotkey = "F6"
+        newConf.katakanaFullwidthHotkey = "F7"
+        newConf.katakanaHalfwidthHotkey = "F8"
+        newConf.rawFullwidthHotkey = "F9"
+        newConf.rawHalfwidthHotkey = "F10"
         newConf.auxTextMode = Hazkey_Config_Profile.AuxTextMode.auxTextShowWhenCursorNotAtEnd
         newConf.suggestionListMode =
             Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
@@ -1091,6 +1097,26 @@ class HazkeyServerConfig {
         // 空文字列は確定取消の無効化を表すため、フィールドが無い場合だけ既定値で補う
         if !normalized.hasUndoCommitHotkey {
             normalized.undoCommitHotkey = defaults.undoCommitHotkey
+        }
+        // 空文字列は予測候補直接選択の無効化を表すため、フィールドが無い場合だけ既定値で補う
+        if !normalized.hasPredictionSelectKeys {
+            normalized.predictionSelectKeys = defaults.predictionSelectKeys
+        }
+        // 空文字列は直接変換ホットキーの無効化を表すため、フィールドが無い場合だけ既定値で補う
+        if !normalized.hasHiraganaHotkey {
+            normalized.hiraganaHotkey = defaults.hiraganaHotkey
+        }
+        if !normalized.hasKatakanaFullwidthHotkey {
+            normalized.katakanaFullwidthHotkey = defaults.katakanaFullwidthHotkey
+        }
+        if !normalized.hasKatakanaHalfwidthHotkey {
+            normalized.katakanaHalfwidthHotkey = defaults.katakanaHalfwidthHotkey
+        }
+        if !normalized.hasRawFullwidthHotkey {
+            normalized.rawFullwidthHotkey = defaults.rawFullwidthHotkey
+        }
+        if !normalized.hasRawHalfwidthHotkey {
+            normalized.rawHalfwidthHotkey = defaults.rawHalfwidthHotkey
         }
         if !normalized.specialConversionMode.hasHalfwidthKatakana {
             normalized.specialConversionMode.halfwidthKatakana =

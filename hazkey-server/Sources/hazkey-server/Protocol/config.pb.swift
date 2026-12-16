@@ -697,6 +697,79 @@ nonisolated struct Hazkey_Config_Profile: @unchecked Sendable {
   /// Clears the value of `zenzaiGpuKeepaliveSeconds`. Subsequent reads from it will return its default value.
   mutating func clearZenzaiGpuKeepaliveSeconds() {_uniqueStorage()._zenzaiGpuKeepaliveSeconds = nil}
 
+  /// 予測候補を[Ctrl] + 指定キーで直接選択して確定するためのキー列
+  ///
+  /// - Note: 先頭の文字から順に予測候補の1番、2番…へ割り当てる (例: "JKL;M,./" なら[Ctrl] + [J]が1番)
+  /// - Note: ASCII文字のみ。大文字・小文字は区別しない。フィールドが無い場合と空文字列の場合は無効
+  var predictionSelectKeys: String {
+    get {_storage._predictionSelectKeys ?? String()}
+    set {_uniqueStorage()._predictionSelectKeys = newValue}
+  }
+  /// Returns true if `predictionSelectKeys` has been explicitly set.
+  var hasPredictionSelectKeys: Bool {_storage._predictionSelectKeys != nil}
+  /// Clears the value of `predictionSelectKeys`. Subsequent reads from it will return its default value.
+  mutating func clearPredictionSelectKeys() {_uniqueStorage()._predictionSelectKeys = nil}
+
+  /// 組成全体をひらがなへ直接変換するホットキー
+  ///
+  /// - Note: フィールドが無い場合は[F6]キー、空文字列の場合は無効
+  var hiraganaHotkey: String {
+    get {_storage._hiraganaHotkey ?? String()}
+    set {_uniqueStorage()._hiraganaHotkey = newValue}
+  }
+  /// Returns true if `hiraganaHotkey` has been explicitly set.
+  var hasHiraganaHotkey: Bool {_storage._hiraganaHotkey != nil}
+  /// Clears the value of `hiraganaHotkey`. Subsequent reads from it will return its default value.
+  mutating func clearHiraganaHotkey() {_uniqueStorage()._hiraganaHotkey = nil}
+
+  /// 組成全体を全角カタカナへ直接変換するホットキー
+  ///
+  /// - Note: フィールドが無い場合は[F7]キー、空文字列の場合は無効
+  var katakanaFullwidthHotkey: String {
+    get {_storage._katakanaFullwidthHotkey ?? String()}
+    set {_uniqueStorage()._katakanaFullwidthHotkey = newValue}
+  }
+  /// Returns true if `katakanaFullwidthHotkey` has been explicitly set.
+  var hasKatakanaFullwidthHotkey: Bool {_storage._katakanaFullwidthHotkey != nil}
+  /// Clears the value of `katakanaFullwidthHotkey`. Subsequent reads from it will return its default value.
+  mutating func clearKatakanaFullwidthHotkey() {_uniqueStorage()._katakanaFullwidthHotkey = nil}
+
+  /// 組成全体を半角カタカナへ直接変換するホットキー
+  ///
+  /// - Note: フィールドが無い場合は[F8]キー、空文字列の場合は無効
+  var katakanaHalfwidthHotkey: String {
+    get {_storage._katakanaHalfwidthHotkey ?? String()}
+    set {_uniqueStorage()._katakanaHalfwidthHotkey = newValue}
+  }
+  /// Returns true if `katakanaHalfwidthHotkey` has been explicitly set.
+  var hasKatakanaHalfwidthHotkey: Bool {_storage._katakanaHalfwidthHotkey != nil}
+  /// Clears the value of `katakanaHalfwidthHotkey`. Subsequent reads from it will return its default value.
+  mutating func clearKatakanaHalfwidthHotkey() {_uniqueStorage()._katakanaHalfwidthHotkey = nil}
+
+  /// 組成全体を全角英数字へ直接変換するホットキー
+  ///
+  /// - Note: フィールドが無い場合は[F9]キー、空文字列の場合は無効
+  var rawFullwidthHotkey: String {
+    get {_storage._rawFullwidthHotkey ?? String()}
+    set {_uniqueStorage()._rawFullwidthHotkey = newValue}
+  }
+  /// Returns true if `rawFullwidthHotkey` has been explicitly set.
+  var hasRawFullwidthHotkey: Bool {_storage._rawFullwidthHotkey != nil}
+  /// Clears the value of `rawFullwidthHotkey`. Subsequent reads from it will return its default value.
+  mutating func clearRawFullwidthHotkey() {_uniqueStorage()._rawFullwidthHotkey = nil}
+
+  /// 組成全体を半角英数字へ直接変換するホットキー
+  ///
+  /// - Note: フィールドが無い場合は[F10]キー、空文字列の場合は無効
+  var rawHalfwidthHotkey: String {
+    get {_storage._rawHalfwidthHotkey ?? String()}
+    set {_uniqueStorage()._rawHalfwidthHotkey = newValue}
+  }
+  /// Returns true if `rawHalfwidthHotkey` has been explicitly set.
+  var hasRawHalfwidthHotkey: Bool {_storage._rawHalfwidthHotkey != nil}
+  /// Clears the value of `rawHalfwidthHotkey`. Subsequent reads from it will return its default value.
+  mutating func clearRawHalfwidthHotkey() {_uniqueStorage()._rawHalfwidthHotkey = nil}
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   /// ライブ変換 (入力中に変換結果を表示する機能) の動作
@@ -1660,6 +1733,12 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
     var _zenzaiCpuTiledMatmul: Bool? = nil
     var _zenzaiGpuKeepalive: Bool? = nil
     var _zenzaiGpuKeepaliveSeconds: Int32? = nil
+    var _predictionSelectKeys: String? = nil
+    var _hiraganaHotkey: String? = nil
+    var _katakanaFullwidthHotkey: String? = nil
+    var _katakanaHalfwidthHotkey: String? = nil
+    var _rawFullwidthHotkey: String? = nil
+    var _rawHalfwidthHotkey: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1723,6 +1802,12 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
       _zenzaiCpuTiledMatmul = source._zenzaiCpuTiledMatmul
       _zenzaiGpuKeepalive = source._zenzaiGpuKeepalive
       _zenzaiGpuKeepaliveSeconds = source._zenzaiGpuKeepaliveSeconds
+      _predictionSelectKeys = source._predictionSelectKeys
+      _hiraganaHotkey = source._hiraganaHotkey
+      _katakanaFullwidthHotkey = source._katakanaFullwidthHotkey
+      _katakanaHalfwidthHotkey = source._katakanaHalfwidthHotkey
+      _rawFullwidthHotkey = source._rawFullwidthHotkey
+      _rawHalfwidthHotkey = source._rawHalfwidthHotkey
     }
   }
 
@@ -1794,6 +1879,12 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
         case 137: try { try decoder.decodeSingularBoolField(value: &_storage._zenzaiCpuTiledMatmul) }()
         case 138: try { try decoder.decodeSingularBoolField(value: &_storage._zenzaiGpuKeepalive) }()
         case 139: try { try decoder.decodeSingularInt32Field(value: &_storage._zenzaiGpuKeepaliveSeconds) }()
+        case 140: try { try decoder.decodeSingularStringField(value: &_storage._predictionSelectKeys) }()
+        case 141: try { try decoder.decodeSingularStringField(value: &_storage._hiraganaHotkey) }()
+        case 142: try { try decoder.decodeSingularStringField(value: &_storage._katakanaFullwidthHotkey) }()
+        case 143: try { try decoder.decodeSingularStringField(value: &_storage._katakanaHalfwidthHotkey) }()
+        case 144: try { try decoder.decodeSingularStringField(value: &_storage._rawFullwidthHotkey) }()
+        case 145: try { try decoder.decodeSingularStringField(value: &_storage._rawHalfwidthHotkey) }()
         default: break
         }
       }
@@ -1965,6 +2056,24 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
       try { if let v = _storage._zenzaiGpuKeepaliveSeconds {
         try visitor.visitSingularInt32Field(value: v, fieldNumber: 139)
       } }()
+      try { if let v = _storage._predictionSelectKeys {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 140)
+      } }()
+      try { if let v = _storage._hiraganaHotkey {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 141)
+      } }()
+      try { if let v = _storage._katakanaFullwidthHotkey {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 142)
+      } }()
+      try { if let v = _storage._katakanaHalfwidthHotkey {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 143)
+      } }()
+      try { if let v = _storage._rawFullwidthHotkey {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 144)
+      } }()
+      try { if let v = _storage._rawHalfwidthHotkey {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 145)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2027,6 +2136,12 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
         if _storage._zenzaiCpuTiledMatmul != rhs_storage._zenzaiCpuTiledMatmul {return false}
         if _storage._zenzaiGpuKeepalive != rhs_storage._zenzaiGpuKeepalive {return false}
         if _storage._zenzaiGpuKeepaliveSeconds != rhs_storage._zenzaiGpuKeepaliveSeconds {return false}
+        if _storage._predictionSelectKeys != rhs_storage._predictionSelectKeys {return false}
+        if _storage._hiraganaHotkey != rhs_storage._hiraganaHotkey {return false}
+        if _storage._katakanaFullwidthHotkey != rhs_storage._katakanaFullwidthHotkey {return false}
+        if _storage._katakanaHalfwidthHotkey != rhs_storage._katakanaHalfwidthHotkey {return false}
+        if _storage._rawFullwidthHotkey != rhs_storage._rawFullwidthHotkey {return false}
+        if _storage._rawHalfwidthHotkey != rhs_storage._rawHalfwidthHotkey {return false}
         return true
       }
       if !storagesAreEqual {return false}

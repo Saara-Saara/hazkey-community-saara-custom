@@ -544,6 +544,49 @@ final class ConfigValidationTests: XCTestCase {
                     XCTAssertEqual($0.undoCommitHotkey, "")
                 }
             ),
+            (
+                "missing predictionSelectKeys",
+                { $0.clearPredictionSelectKeys() },
+                { XCTAssertEqual($0.predictionSelectKeys, "") }
+            ),
+            (
+                "set predictionSelectKeys",
+                { $0.predictionSelectKeys = "JKL;M,./" },
+                { XCTAssertEqual($0.predictionSelectKeys, "JKL;M,./") }
+            ),
+            (
+                "missing hiraganaHotkey",
+                { $0.clearHiraganaHotkey() },
+                { XCTAssertEqual($0.hiraganaHotkey, "F6") }
+            ),
+            (
+                "empty hiraganaHotkey",
+                { $0.hiraganaHotkey = "" },
+                {
+                    XCTAssertTrue($0.hasHiraganaHotkey)
+                    XCTAssertEqual($0.hiraganaHotkey, "")
+                }
+            ),
+            (
+                "missing katakanaFullwidthHotkey",
+                { $0.clearKatakanaFullwidthHotkey() },
+                { XCTAssertEqual($0.katakanaFullwidthHotkey, "F7") }
+            ),
+            (
+                "missing katakanaHalfwidthHotkey",
+                { $0.clearKatakanaHalfwidthHotkey() },
+                { XCTAssertEqual($0.katakanaHalfwidthHotkey, "F8") }
+            ),
+            (
+                "missing rawFullwidthHotkey",
+                { $0.clearRawFullwidthHotkey() },
+                { XCTAssertEqual($0.rawFullwidthHotkey, "F9") }
+            ),
+            (
+                "missing rawHalfwidthHotkey",
+                { $0.clearRawHalfwidthHotkey() },
+                { XCTAssertEqual($0.rawHalfwidthHotkey, "F10") }
+            ),
         ]
         for row in rows {
             var profile = HazkeyServerConfig.genDefaultConfig()
