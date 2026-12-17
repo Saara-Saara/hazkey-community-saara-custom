@@ -1511,6 +1511,8 @@ class HazkeyServerState {
     ///
     /// makeCandidatesResultを呼ぶたびに記録して、currentCandidateListと常に一致させる
     var currentCandidateListIsSuggest = false
+    /// 現在の候補リストが変換モード (フォーカス済みサジェスト) かどうか。学習削除後の再構築で同じモードを保つために記録する
+    var currentCandidateListFocused = false
     /// Zenzaiの左文脈 (カーソルより前にある周辺テキスト。末尾leftContextMaxCharacters文字まで)
     var zenzaiLeftContext = ""
     /// Zenzaiの右文脈 (カーソルより後にある周辺テキスト。先頭rightContextMaxCharacters文字まで)
@@ -2805,14 +2807,19 @@ class HazkeyServerState {
     ///
     /// - Parameters:
     ///   - is_suggest: サジェスト (入力中の候補) の場合はtrue、変換 ([Space]キー等) の場合はfalse
+    ///   - focused: is_suggestがtrueの場合のみ意味を持つ。候補リストへフォーカスした変換モードならtrueで、
+    ///     補完的予測・通常変換・タイポ修正の全段をフルに返す。未フォーカスならfalseで、
+    ///     3段の優先順位のまま numSuggestions 件までしか返さない
     ///   - appliesTypoTimeBudget: 主変換が時間予算 (TypoCorrector.typoTimeBudget) を超えた場合に誤字の訂正を省略し、訂正案の評価も時間予算で打ち切るか
     /// - Returns: クライアントへ返す候補結果と、同じ位置に並んだサーバ側の候補リスト
     /// - Note: 絵文字とかな数字の候補は変換の場合だけ注入して、サジェストやライブ変換には混ぜない
     private func makeCandidatesResult(
         is_suggest: Bool,
+        focused: Bool = false,
         appliesTypoTimeBudget: Bool = true
     ) -> (Hazkey_Commands_CandidatesResult, [DisplayedCandidate]) {
         self.currentCandidateListIsSuggest = is_suggest
+        self.currentCandidateListFocused = is_suggest && focused
         nagamochiCorrectionLookup = nil
         let perfProbe = PerfProbe.shared
         let candidateStartedAt = perfProbe?.now()
@@ -2874,11 +2881,15 @@ class HazkeyServerState {
             && serverConfig.currentProfile.suggestionListMode
                 == Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
         // 予測表示時は「補完的予測 → 通常変換 → タイポ修正」の3段で並べる
-        // 補完的予測は numSuggestions 件、通常変換は numCandidatesPerPage 件まで、
+        // numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
+        // 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
+        // 変換モードでは補完的予測を numSuggestions 件、通常変換を numCandidatesPerPage 件まで
         // どちらも上限までフルに表示し、タイポ修正はその後ろへ追加する
-        // 従来は numSuggestions (既定3) が全体の上限で、予測候補が枠を食って通常変換がほぼ表示されなかった
+        // 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示しない
         let suggestionLimit = Int(serverConfig.currentProfile.numSuggestions)
         let mainLimit = Int(serverConfig.currentProfile.numCandidatesPerPage)
+        // 予測表示かつ変換モード (フォーカス済み) かどうか
+        let fullPrediction = usePrediction && focused
         let N_best = {
             if is_suggest
                 && serverConfig.currentProfile.suggestionListMode
@@ -2886,11 +2897,15 @@ class HazkeyServerState {
             {
                 // 自動変換用
                 return 1
-            } else if usePrediction {
+            } else if fullPrediction {
                 // エンジンへの要求は表示枠の2倍にする
                 // 非補完的な予測候補の除去と、予測・通常変換・ユーザ辞書間の表記重複排除で
                 // 候補が減るため、表示枠ちょうどの要求では両段とも上限まで埋まらないことがある
                 return (suggestionLimit + mainLimit) * 2
+            } else if usePrediction {
+                // 未フォーカスでは全体で numSuggestions 件までしか表示しないため、
+                // 非補完的な予測候補の除去と重複排除で減る分の余裕として2倍だけ要求する
+                return suggestionLimit * 2
             } else if is_suggest {
                 return Int(serverConfig.currentProfile.numSuggestions)
             } else {
@@ -3056,7 +3071,8 @@ class HazkeyServerState {
             for word in exactWords {
                 guard
                     canAppend(
-                        isSuggest: is_suggest, currentCount: serverCandidates.count, limit: N_best)
+                        isSuggest: is_suggest, currentCount: serverCandidates.count,
+                        limit: usePrediction && !focused ? suggestionLimit : N_best)
                 else { break }
                 guard !appendedTexts.contains(word) else { continue }
                 appendedTexts.insert(word)
@@ -3093,7 +3109,10 @@ class HazkeyServerState {
         var predictionAppendedCount = 0
         for candidate in predictionCandidates {
             if usePrediction {
-                guard predictionAppendedCount < suggestionLimit else { break }
+                // 未フォーカスではユーザ辞書等も含めた全体で numSuggestions 件まで
+                guard predictionAppendedCount < suggestionLimit,
+                    focused || serverCandidates.count < suggestionLimit
+                else { break }
             } else {
                 guard
                     canAppend(
@@ -3116,13 +3135,16 @@ class HazkeyServerState {
         var mainAppendedCount = 0
         for candidate in converted.mainResults {
             let isExactMatch = candidate.rubyCount == hiraganaPreedit.count
-            // 予測表示時は通常変換段だけの件数で判定し、補完的予測やユーザ辞書に枠を食われないようにする
+            // 変換モードでは通常変換段だけの件数で判定し、補完的予測やユーザ辞書に枠を食われないようにする
             // 表記重複で除外された分は後続候補で補い、numCandidatesPerPage 件までフルに表示する
+            // 未フォーカスでは全体で numSuggestions 件までのため、補完的予測の後ろの残り枠だけを使う
             let limitReached =
-                usePrediction
+                fullPrediction
                 ? mainAppendedCount >= mainLimit
-                : !canAppend(
-                    isSuggest: is_suggest, currentCount: serverCandidates.count, limit: N_best)
+                : usePrediction
+                    ? serverCandidates.count >= suggestionLimit
+                    : !canAppend(
+                        isSuggest: is_suggest, currentCount: serverCandidates.count, limit: N_best)
 
             // live textを検索
             if candidatesResult.liveText.isEmpty && isExactMatch {
@@ -3285,7 +3307,12 @@ class HazkeyServerState {
                 var insertionIndex =
                     usePrediction ? clientCandidates.count : min(1, clientCandidates.count)
                 for correction in preferred where !fullReadingAppendedTexts.contains(correction.candidate.text) {
-                    // 予測表示時はタイポ修正を追加段として後ろへ足すため、通常変換を押し出さない
+                    // 未フォーカスでは全体で numSuggestions 件までのため、枠が余っている場合だけ末尾へ足す
+                    // (優先順位の低いタイポ修正のために通常変換を押し出さない)
+                    if usePrediction && !focused && clientCandidates.count >= suggestionLimit {
+                        break
+                    }
+                    // 変換モードではタイポ修正を追加段として後ろへ足すため、通常変換を押し出さない
                     let needsPushout = is_suggest && !usePrediction && clientCandidates.count >= N_best
                     let hasPushable = !needsPushout
                         || clientCandidates.indices.contains {
@@ -3392,7 +3419,7 @@ class HazkeyServerState {
                         guard canAppend(
                             isSuggest: is_suggest,
                             currentCount: serverCandidates.count,
-                            limit: usePrediction ? Int.max : N_best
+                            limit: fullPrediction ? Int.max : usePrediction ? suggestionLimit : N_best
                         ) else { break }
 
                         var clientCandidate = Hazkey_Commands_CandidatesResult.Candidate()
@@ -3419,7 +3446,7 @@ class HazkeyServerState {
                     if canAppend(
                         isSuggest: is_suggest,
                         currentCount: clientCandidates.count,
-                        limit: usePrediction ? Int.max : N_best
+                        limit: fullPrediction ? Int.max : usePrediction ? suggestionLimit : N_best
                     ) {
                         // 合成漢字アンカー (確定時は、fromDateProviderとして扱う)
                         var anchorClientCandidate = Hazkey_Commands_CandidatesResult.Candidate()
@@ -3436,7 +3463,7 @@ class HazkeyServerState {
                             guard canAppend(
                                 isSuggest: is_suggest,
                                 currentCount: clientCandidates.count,
-                                limit: usePrediction ? Int.max : N_best
+                                limit: fullPrediction ? Int.max : usePrediction ? suggestionLimit : N_best
                             ) else { break }
 
                             var clientCandidate = Hazkey_Commands_CandidatesResult.Candidate()
@@ -3609,13 +3636,9 @@ class HazkeyServerState {
             {
                 return 0
             } else if usePrediction {
-                // 3段並びの全体を1ページとして見せる
-                // 補完的予測 + 通常変換 + タイポ修正が収まる大きさにし、
-                // ユーザ辞書・日付候補等の追加分がある場合は候補総数まで広げる
-                return Int32(
-                    max(
-                        suggestionLimit + mainLimit + TypoCorrector.maxVariants,
-                        candidatesResult.candidates.count))
+                // 未フォーカスは numSuggestions 件、変換モードは numCandidatesPerPage 件を1ページとして見せる
+                // 変換モードでは候補総数がページ数を超えるため、ページ送りで全段へ到達できる
+                return Int32(focused ? mainLimit : suggestionLimit)
             } else if is_suggest {
                 return serverConfig.currentProfile.numSuggestions
             } else {
@@ -3672,15 +3695,17 @@ class HazkeyServerState {
     ///
     /// 変換の場合は、先に組成テキストの末尾へ組成の区切りを挿入する
     ///
-    /// - Parameter is_suggest: サジェストの場合はtrue、変換の場合はfalse
+    /// - Parameters:
+    ///   - is_suggest: サジェストの場合はtrue、変換の場合はfalse
+    ///   - focused: is_suggestがtrueの場合のみ意味を持つ。候補リストへフォーカスした変換モードならtrue
     /// - Returns: 候補結果を含むレスポンス
-    func getCandidates(is_suggest: Bool) -> Hazkey_ResponseEnvelope {
+    func getCandidates(is_suggest: Bool, focused: Bool = false) -> Hazkey_ResponseEnvelope {
         settlePendingCommit()
         if !is_suggest {
             if let failure = ensureCompositionSeparatorForConversion() { return failure }
         }
         let (candidatesResult, serverCandidates) = makeCandidatesResult(
-            is_suggest: is_suggest, appliesTypoTimeBudget: is_suggest)
+            is_suggest: is_suggest, focused: focused, appliesTypoTimeBudget: is_suggest)
         self.currentCandidateList = serverCandidates
 
         return Hazkey_ResponseEnvelope.with {
@@ -3786,6 +3811,7 @@ class HazkeyServerState {
         // 削除前と同じモードで候補リストを再構築する
         let (candidatesResult, serverCandidates) = makeCandidatesResult(
             is_suggest: currentCandidateListIsSuggest,
+            focused: currentCandidateListFocused,
             appliesTypoTimeBudget: currentCandidateListIsSuggest)
         currentCandidateList = serverCandidates
 

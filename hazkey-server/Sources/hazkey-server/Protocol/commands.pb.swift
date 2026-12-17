@@ -492,6 +492,9 @@ nonisolated struct Hazkey_Commands_GetCandidates: Sendable {
   /// trueなら入力中に表示する予測候補 (サジェスト)、falseなら[Space]キー等による通常の変換候補
   var isSuggest: Bool = false
 
+  /// is_suggestがtrueの場合のみ意味を持つ。trueなら候補リストへフォーカスした変換モードとして全候補を返し、falseなら未フォーカスのサジェスト表示としてnumSuggestions件まで返す
+  var focused: Bool = false
+
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
@@ -1263,7 +1266,7 @@ nonisolated extension Hazkey_Commands_GetHiraganaWithCursor: SwiftProtobuf.Messa
 
 nonisolated extension Hazkey_Commands_GetCandidates: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".GetCandidates"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}is_suggest\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}is_suggest\0\u{3}focused\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1272,6 +1275,7 @@ nonisolated extension Hazkey_Commands_GetCandidates: SwiftProtobuf.Message, Swif
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self.isSuggest) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.focused) }()
       default: break
       }
     }
@@ -1281,11 +1285,15 @@ nonisolated extension Hazkey_Commands_GetCandidates: SwiftProtobuf.Message, Swif
     if self.isSuggest != false {
       try visitor.visitSingularBoolField(value: self.isSuggest, fieldNumber: 1)
     }
+    if self.focused != false {
+      try visitor.visitSingularBoolField(value: self.focused, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   static func ==(lhs: Hazkey_Commands_GetCandidates, rhs: Hazkey_Commands_GetCandidates) -> Bool {
     if lhs.isSuggest != rhs.isSuggest {return false}
+    if lhs.focused != rhs.focused {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

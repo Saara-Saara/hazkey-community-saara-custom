@@ -81,7 +81,7 @@ class ProtocolHandler {
             response = state.getComposingString(
                 charType: req.charType, currentPreedit: req.currentPreedit)
         case .getCandidates(let req):
-            response = state.getCandidates(is_suggest: req.isSuggest)
+            response = state.getCandidates(is_suggest: req.isSuggest, focused: req.focused)
         case .getCurrentInputMode:
             response = state.getCurrentInputMode()
         case .saveLearningData:

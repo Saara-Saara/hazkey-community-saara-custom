@@ -1657,7 +1657,9 @@ bool HazkeyState::showCandidateList(bool isSuggest, bool focusFirstCandidate) {
     if (isSuggest && showPausedPreeditIfCursorInside()) {
         return false;
     }
-    const auto response = server_.getCandidates(isSuggest);
+    // フォーカス付きサジェストは変換モードとして全候補を、未フォーカスはnumSuggestions件までを要求する
+    const auto response =
+        server_.getCandidates(isSuggest, focusFirstCandidate && isSuggest);
     if (discardIfSecureInput()) {
         return false;
     }
@@ -2027,10 +2029,15 @@ void HazkeyState::focusCandidates() {
         return;
     }
     if (listVisible_ && cursorIndex_ < 0) {
-        livePreeditIndex_ = -1;
-        cursorIndex_ = 0;
-        updateCandidateCursor();
-        return;
+        // 未フォーカス表示はnumSuggestions件までしかないため、
+        // 変換モードとして全候補 (補完的予測・通常変換・タイポ修正) を取り直してからフォーカスする
+        if (showCandidateList(/*isSuggest=*/true,
+                              /*focusFirstCandidate=*/true)) {
+            return;
+        }
+        if (discardIfSecureInput()) {
+            return;
+        }
     }
     if (!listVisible_) {
         // リフレッシュでsuggestリストが消えた

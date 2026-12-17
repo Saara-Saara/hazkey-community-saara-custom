@@ -510,7 +510,9 @@ void HazkeyServerConnector::invalidateCache() {
     cachedHiraganaWithCursor_.reset();
     cachedComposingText_.clear();
     cachedCandidatesSuggest_.reset();
+    cachedCandidatesSuggestFocused_.reset();
     cachedCandidatesFull_.reset();
+    lastCandidatesMode_ = -1;
     cachedInputModeDirect_.reset();
 }
 
@@ -1227,22 +1229,30 @@ bool HazkeyServerConnector::setServerConfig(
 /**
  * @brief 候補一覧を取得する
  * @param isSuggestMode サジェスト候補ならtrue
+ * @param focused サジェスト候補へフォーカスした変換モードならtrue
  * @return 候補一覧、失敗時は空の候補一覧
  */
 hazkey::commands::CandidatesResult HazkeyServerConnector::getCandidates(
-    bool isSuggestMode) {
+    bool isSuggestMode, bool focused) {
     // 通常候補の要求は、組成区切りを挿入して、状態を変更するため事前にキャッシュを破棄する
     if (!isSuggestMode) {
         invalidateCache();
     }
     auto& cacheSlot =
-        isSuggestMode ? cachedCandidatesSuggest_ : cachedCandidatesFull_;
-    if (cacheSlot.has_value()) {
+        !isSuggestMode ? cachedCandidatesFull_
+        : focused      ? cachedCandidatesSuggestFocused_
+                       : cachedCandidatesSuggest_;
+    // サーバ側の候補リストは最後の問い合わせで上書きされるため、
+    // 直前の問い合わせと同じモードの場合だけキャッシュから返す
+    // (未フォーカス表示の後にキャッシュの全候補を表示すると位置がずれて誤確定する)
+    const int mode = !isSuggestMode ? 2 : focused ? 1 : 0;
+    if (lastCandidatesMode_ == mode && cacheSlot.has_value()) {
         return cacheSlot.value();
     }
     hazkey::RequestEnvelope request;
     auto props = request.mutable_get_candidates();
     props->set_is_suggest(isSuggestMode);
+    props->set_focused(isSuggestMode && focused);
     auto response = transact(request);
     if (response == std::nullopt) {
         HAZKEY_LOG_ERROR() << "Error while transacting getCandidates().";
@@ -1267,5 +1277,6 @@ hazkey::commands::CandidatesResult HazkeyServerConnector::getCandidates(
     auto candidates = responseVal.candidates();
     sanitizeCandidatesResult(candidates);
     cacheSlot = candidates;
+    lastCandidatesMode_ = mode;
     return candidates;
 }

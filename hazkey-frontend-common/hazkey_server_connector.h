@@ -397,12 +397,15 @@ class HazkeyServerConnector {
      * @brief 候補一覧を取得する
      *
      * @param isSuggest サジェスト候補ならtrue、全文候補ならfalse
+     * @param focused isSuggestがtrueの場合のみ意味を持つ。候補リストへフォーカスした変換モードならtrueで全候補を、
+     *                未フォーカスならfalseでnumSuggestions件までを要求する
      * @return 候補結果で失敗時は空の結果
      * @details サジェスト以外は組成区切りの挿入で読み取り状態が変わるため、実行前に読み取りキャッシュを無効化する
-     *          サジェスト用と全文用で保持領域を分ける
+     *          サジェスト用・変換モード用・全文用で保持領域を分ける
      *          SUCCESS応答だけをキャッシュする
      */
-    hazkey::commands::CandidatesResult getCandidates(bool isSuggest);
+    hazkey::commands::CandidatesResult getCandidates(bool isSuggest,
+                                                     bool focused = false);
 
     /**
      * @brief 最後に有効だった自動変換方式の記憶を返す
@@ -531,8 +534,10 @@ class HazkeyServerConnector {
      // 読み取りキャッシュ
      std::optional<hazkey::frontend::ComposingTextWithCursor> cachedHiraganaWithCursor_;  ///< カーソル付き生かなのキャッシュ
      std::map<std::pair<int, std::string>, std::string> cachedComposingText_;             ///< 種別とpreeditをキーにする編集中文字列のキャッシュ
-     std::optional<hazkey::commands::CandidatesResult> cachedCandidatesSuggest_;          ///< サジェスト候補のキャッシュ
+     std::optional<hazkey::commands::CandidatesResult> cachedCandidatesSuggest_;          ///< 未フォーカスのサジェスト候補のキャッシュ
+     std::optional<hazkey::commands::CandidatesResult> cachedCandidatesSuggestFocused_;   ///< 変換モード (フォーカス済みサジェスト) 候補のキャッシュ
      std::optional<hazkey::commands::CandidatesResult> cachedCandidatesFull_;             ///< 全文候補のキャッシュ
+     int lastCandidatesMode_ = -1;                                                        ///< 最後にサーバへ問い合わせた候補モード (0=未フォーカス、1=変換モード、2=全文、-1=なし)
      std::optional<bool> cachedInputModeDirect_;                                          ///< 直接入力かどうかのキャッシュ
 
      // 周辺文脈

@@ -510,10 +510,12 @@ void HazkeyState::preeditKeyEvent(
             } else {
                 // フォーカスする候補リストへ全入力を反映して、古い候補の確定による入力欠落を防ぐ
                 flushPendingRefresh();
-                auto freshList =
-                    std::dynamic_pointer_cast<HazkeyCandidateList>(
-                        ic_->inputPanel().candidateList());
-                if (freshList != nullptr) {
+                // 未フォーカス表示はnumSuggestions件までしかないため、
+                // 変換モードとして全候補 (補完的予測・通常変換・タイポ修正) を取り直してからフォーカスする
+                if (showCandidateList(/*isSuggest=*/true, /*focused=*/true)) {
+                    auto freshList =
+                        std::dynamic_pointer_cast<HazkeyCandidateList>(
+                            ic_->inputPanel().candidateList());
                     freshList->focus();
                     updateCandidateCursor(freshList);
                 } else {
@@ -1154,14 +1156,14 @@ bool HazkeyState::directCharactorConversion(ConversionMode mode) {
 }
 
 /** @brief サーバから候補を取得して入力パネルへ設定する */
-bool HazkeyState::showCandidateList(bool isSuggest) {
+bool HazkeyState::showCandidateList(bool isSuggest, bool focused) {
     currentListIsSuggest_ = isSuggest;
     // キャレット位置で一時停止するのはライブ変換表示のみ
     // 非予測変換ではカーソルを末尾へ移動済み、または、文節境界調整中のため現在位置を維持する
     if (isSuggest && showPausedPreeditIfCursorInside()) {
         return false;
     }
-    auto response = engine_->server().getCandidates(isSuggest);
+    auto response = engine_->server().getCandidates(isSuggest, focused);
     return showCandidateList(response);
 }
 

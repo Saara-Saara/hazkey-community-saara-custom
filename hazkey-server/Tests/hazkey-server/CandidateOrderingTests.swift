@@ -5,11 +5,12 @@ import KanaKanjiConverterModule
 
 /// 予測表示時の候補3段並び (補完的予測 → 通常変換 → タイポ修正) のテスト
 ///
-/// 従来はサジェスト上限が numSuggestions (既定3) で、予測候補が枠を食って
-/// 通常変換候補がほぼ表示されなかった。第1段階では、補完的予測を
-/// numSuggestions 件、通常変換を numCandidatesPerPage 件までどちらもフルに表示し、
-/// 非補完的な予測候補を除去して通常変換 (mainResults) を優先し、
-/// タイポ修正候補はその後ろへ追加する
+/// numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
+/// 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
+/// 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示せず、
+/// 変換モードでは補完的予測を numSuggestions 件、通常変換を numCandidatesPerPage 件まで
+/// どちらもフルに表示し、タイポ修正候補はその後ろへ追加する
+/// 非補完的な予測候補は除去して通常変換 (mainResults) を優先する
 final class CandidateOrderingTests: HazkeyTestCase {
     private func makeCandidate(text: String, ruby: String) -> Candidate {
         Candidate(
@@ -61,7 +62,47 @@ final class CandidateOrderingTests: HazkeyTestCase {
         XCTAssertEqual(kept.map(\.text), ["補完1", "補完2", "補完3"])
     }
 
-    func testSuggestionPageSizeExpandsWithPrediction() throws {
+    func testFocusedSuggestionShowsFullTiersWithConversionPageSize() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.numSuggestions = 3
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "かんじ" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        let response = state.getCandidates(is_suggest: true, focused: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        // 変換モードの1ページ表示数は numCandidatesPerPage
+        // 候補総数はそれを超え、ページ送りで全段へ到達できる
+        XCTAssertEqual(result.pageSize, 9)
+        XCTAssertGreaterThan(result.candidates.count, Int(result.pageSize))
+        // 通常変換段が予測段に枠を食われず、numCandidatesPerPage 件まで表示される
+        let nonTypoCount = result.candidates.filter { !$0.isTypoCorrection }.count
+        XCTAssertGreaterThanOrEqual(
+            nonTypoCount, 9,
+            "main tier must fill numCandidatesPerPage: \(result.candidates.map(\.text))")
+        // 通常変換候補が予測枠に押し出されず表示される
+        XCTAssertTrue(
+            result.candidates.map(\.text).contains("漢字"),
+            "main conversion candidate missing: \(result.candidates.map(\.text))")
+        // タイポ修正候補が出る場合は、非訂正候補より後ろに並ぶ
+        let typoIndices = result.candidates.indices.filter { result.candidates[$0].isTypoCorrection }
+        if let firstTypo = typoIndices.first {
+            XCTAssertTrue(
+                result.candidates[firstTypo...].allSatisfy(\.isTypoCorrection),
+                "typo correction candidates must be the last tier: \(result.candidates.map(\.text))")
+        }
+    }
+
+    func testUnfocusedSuggestionShowsOnlyNumSuggestions() throws {
         let state = HazkeyServerState()
         state.serverConfig.currentProfile.zenzaiEnable = false
         state.serverConfig.currentProfile.numSuggestions = 3
@@ -79,26 +120,11 @@ final class CandidateOrderingTests: HazkeyTestCase {
             XCTFail("Expected candidates response")
             return
         }
-        // 予測枠3 + 通常変換枠9 + タイポ修正枠3 = 15 が1ページ分の下限になる
-        // (ユーザ辞書・日付候補等の追加分がある場合は候補総数まで広がる)
-        XCTAssertGreaterThanOrEqual(result.pageSize, 15)
-        XCTAssertGreaterThanOrEqual(Int(result.pageSize), result.candidates.count)
-        // 通常変換段が予測段に枠を食われず、numCandidatesPerPage 件まで表示される
-        let nonTypoCount = result.candidates.filter { !$0.isTypoCorrection }.count
-        XCTAssertGreaterThanOrEqual(
-            nonTypoCount, 9,
-            "main tier must fill numCandidatesPerPage: \(result.candidates.map(\.text))")
-        // 通常変換候補が予測枠に押し出されず表示される
-        XCTAssertTrue(
-            result.candidates.map(\.text).contains("漢字"),
-            "main conversion candidate missing: \(result.candidates.map(\.text))")
-        // タイポ修正候補が出る場合は、非訂正候補より後ろに並ぶ
-        let typoIndices = result.candidates.indices.filter { result.candidates[$0].isTypoCorrection }
-        if let firstTypo = typoIndices.first {
-            XCTAssertTrue(
-                result.candidates[firstTypo...].allSatisfy(\.isTypoCorrection),
-                "typo correction candidates must be the last tier: \(result.candidates.map(\.text))")
-        }
+        // 未フォーカスでは全体で numSuggestions 件までしか表示しない
+        XCTAssertEqual(result.pageSize, 3)
+        XCTAssertLessThanOrEqual(
+            result.candidates.count, 3,
+            "unfocused suggestion must be capped: \(result.candidates.map(\.text))")
     }
 
     func testNormalConversionPageSizeUnchanged() throws {

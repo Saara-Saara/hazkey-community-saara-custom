@@ -190,7 +190,7 @@ class HazkeyState : public InputContextProperty {
      *  @param isSuggest 予測候補を取得する場合はtrue
      *  @return 候補リストを表示できた場合はtrue
      */
-    bool showCandidateList(bool isSuggest);
+    bool showCandidateList(bool isSuggest, bool focused = false);
     /** @brief 応答済み候補を入力パネルへ設定する
      *  @param response サーバから受け取った候補応答
      *  @param fallbackPreedit 応答の変換結果を使わない場合の表示文字列

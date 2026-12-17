@@ -139,6 +139,7 @@ message GetHiraganaWithCursor {}
 // 入力中テキストの候補リストを取得する
 message GetCandidates {
     bool is_suggest = 1;    // trueなら入力中に表示する予測候補 (サジェスト)、falseなら[Space]キー等による通常の変換候補
+    bool focused = 2;       // is_suggestがtrueの場合のみ意味を持つ。trueなら候補リストへフォーカスした変換モードとして全候補を返し、falseなら未フォーカスのサジェスト表示としてnumSuggestions件まで返す
 }
 
 // 現在の入力モード (通常 / 直接入力) を取得する
