@@ -6,9 +6,10 @@ import KanaKanjiConverterModule
 /// 予測表示時の候補3段並び (補完的予測 → 通常変換 → タイポ修正) のテスト
 ///
 /// 従来はサジェスト上限が numSuggestions (既定3) で、予測候補が枠を食って
-/// 通常変換候補がほぼ表示されなかった。第1段階では枠を
-/// numSuggestions + numCandidatesPerPage へ広げ、非補完的な予測候補を除去して
-/// 通常変換 (mainResults) を優先し、タイポ修正候補を末尾へ移す
+/// 通常変換候補がほぼ表示されなかった。第1段階では、補完的予測を
+/// numSuggestions 件、通常変換を numCandidatesPerPage 件までどちらもフルに表示し、
+/// 非補完的な予測候補を除去して通常変換 (mainResults) を優先し、
+/// タイポ修正候補はその後ろへ追加する
 final class CandidateOrderingTests: HazkeyTestCase {
     private func makeCandidate(text: String, ruby: String) -> Candidate {
         Candidate(
@@ -46,6 +47,20 @@ final class CandidateOrderingTests: HazkeyTestCase {
         XCTAssertEqual(kept.map(\.text), ["補完1", "補完2"])
     }
 
+    func testComplementaryPredictionsFillsLimitAfterFiltering() {
+        // 非補完的な予測候補が上位に並んでも、補完的予測だけで上限まで埋める
+        let predictions = [
+            makeCandidate(text: "通常相当1", ruby: "アイウ"),
+            makeCandidate(text: "通常相当2", ruby: "アイウ"),
+            makeCandidate(text: "補完1", ruby: "アイアイウ"),
+            makeCandidate(text: "補完2", ruby: "アイアイ"),
+            makeCandidate(text: "補完3", ruby: "アイアイエ"),
+        ]
+        let kept = HazkeyServerState.complementaryPredictions(
+            in: predictions, readingLength: 3, limit: 3)
+        XCTAssertEqual(kept.map(\.text), ["補完1", "補完2", "補完3"])
+    }
+
     func testSuggestionPageSizeExpandsWithPrediction() throws {
         let state = HazkeyServerState()
         state.serverConfig.currentProfile.zenzaiEnable = false
@@ -64,9 +79,15 @@ final class CandidateOrderingTests: HazkeyTestCase {
             XCTFail("Expected candidates response")
             return
         }
-        // 予測枠3 + 通常変換枠9 = 12 が1ページ分になる
-        XCTAssertEqual(result.pageSize, 12)
-        XCTAssertLessThanOrEqual(result.candidates.count, 12)
+        // 予測枠3 + 通常変換枠9 + タイポ修正枠3 = 15 が1ページ分の下限になる
+        // (ユーザ辞書・日付候補等の追加分がある場合は候補総数まで広がる)
+        XCTAssertGreaterThanOrEqual(result.pageSize, 15)
+        XCTAssertGreaterThanOrEqual(Int(result.pageSize), result.candidates.count)
+        // 通常変換段が予測段に枠を食われず、numCandidatesPerPage 件まで表示される
+        let nonTypoCount = result.candidates.filter { !$0.isTypoCorrection }.count
+        XCTAssertGreaterThanOrEqual(
+            nonTypoCount, 9,
+            "main tier must fill numCandidatesPerPage: \(result.candidates.map(\.text))")
         // 通常変換候補が予測枠に押し出されず表示される
         XCTAssertTrue(
             result.candidates.map(\.text).contains("漢字"),
