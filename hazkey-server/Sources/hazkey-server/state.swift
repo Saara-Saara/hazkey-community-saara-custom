@@ -2869,6 +2869,13 @@ class HazkeyServerState {
         }
 
         var options = baseConvertRequestOptions
+        let usePrediction: Bool =
+            is_suggest
+            && serverConfig.currentProfile.suggestionListMode
+                == Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
+        // 予測表示時は「補完的予測 → 通常変換 → タイポ修正」の3段で並べるため、
+        // 予測候補の枠 (numSuggestions) と通常変換の枠 (numCandidatesPerPage) の合計まで広げる
+        // 従来は numSuggestions (既定3) が全体の上限で、予測候補が枠を食って通常変換がほぼ表示されなかった
         let N_best = {
             if is_suggest
                 && serverConfig.currentProfile.suggestionListMode
@@ -2876,6 +2883,9 @@ class HazkeyServerState {
             {
                 // 自動変換用
                 return 1
+            } else if usePrediction {
+                return Int(serverConfig.currentProfile.numSuggestions)
+                    + Int(serverConfig.currentProfile.numCandidatesPerPage)
             } else if is_suggest {
                 return Int(serverConfig.currentProfile.numSuggestions)
             } else {
@@ -2884,11 +2894,6 @@ class HazkeyServerState {
         }()
 
         options.N_best = N_best
-
-        let usePrediction: Bool =
-            is_suggest
-            && serverConfig.currentProfile.suggestionListMode
-                == Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
 
         options.requireJapanesePrediction = usePrediction ? .manualMix : .disabled
         // モデルのリンク解決とデバイス列挙は、この要求の中で1回だけ行う
@@ -3066,7 +3071,19 @@ class HazkeyServerState {
         }
 
         // prediction=disabledの場合、predictionResultsは空
-        for candidate in converted.predictionResults {
+        // 予測表示時は1段目として補完的予測 (rubyCount > 読み長) だけを並べる
+        // 非補完的な予測候補 (通常変換相当) は除去し、後段の mainResults 側を優先する
+        // (同じ表記が両方にある場合は mainResults の順位で表示される)
+        // 高信頼の判定は predictionResults 内の順位で行い、先頭から numSuggestions 件までを対象とする
+        // (エンジンの順位付けを信頼し、スコア閾値の前例がないため新たな閾値は導入しない)
+        let predictionCandidates =
+            usePrediction
+            ? Self.complementaryPredictions(
+                in: converted.predictionResults,
+                readingLength: hiraganaPreeditLen,
+                limit: Int(serverConfig.currentProfile.numSuggestions))
+            : converted.predictionResults
+        for candidate in predictionCandidates {
             guard
                 canAppend(
                     isSuggest: is_suggest, currentCount: serverCandidates.count, limit: N_best)
@@ -3244,7 +3261,9 @@ class HazkeyServerState {
                         allowsTrailingRomaji: allowsTrailingRomaji,
                         reading: { $0.reading }),
                     adjustedValue: { $0.adjustedValue })
-                var insertionIndex = min(1, clientCandidates.count)
+                // 予測表示時は3段目として通常変換の後ろ (末尾) へ、従来は先頭候補の直後へ挿入する
+                var insertionIndex =
+                    usePrediction ? clientCandidates.count : min(1, clientCandidates.count)
                 for correction in preferred where !fullReadingAppendedTexts.contains(correction.candidate.text) {
                     let needsPushout = is_suggest && clientCandidates.count >= N_best
                     let hasPushable = !needsPushout
@@ -3568,6 +3587,10 @@ class HazkeyServerState {
                     == Hazkey_Config_Profile.SuggestionListMode.suggestionListDisabled
             {
                 return 0
+            } else if usePrediction {
+                // 3段並びの全体を1ページとして見せる (N_best の拡大と対応)
+                return serverConfig.currentProfile.numSuggestions
+                    + serverConfig.currentProfile.numCandidatesPerPage
             } else if is_suggest {
                 return serverConfig.currentProfile.numSuggestions
             } else {
@@ -3576,6 +3599,25 @@ class HazkeyServerState {
         }()
 
         return (candidatesResult, serverCandidates)
+    }
+
+    /// 予測候補から補完的なもの (読みより長く補完する候補) だけを順位順に取り出す
+    ///
+    /// - Parameters:
+    ///   - predictionResults: 変換エンジンが返した予測候補 (順位順)
+    ///   - readingLength: 入力済みの読みの長さ
+    ///   - limit: 取り出す最大件数 (予測候補の順位上位だけを高信頼として扱う)
+    /// - Returns: `rubyCount > readingLength` の候補を先頭から最大 `limit` 件
+    /// - Note: 非補完的な予測候補 (通常変換相当) は含めない。通常変換は mainResults 側を優先するためである
+    static func complementaryPredictions(
+        in predictionResults: [Candidate],
+        readingLength: Int,
+        limit: Int
+    ) -> [Candidate] {
+        Array(
+            predictionResults
+                .filter { $0.rubyCount > readingLength }
+                .prefix(max(0, limit)))
     }
 
     /// 先行追加済みの候補から、表記と読み消費量の両方が全読み一致するliveTextIndexを探す
