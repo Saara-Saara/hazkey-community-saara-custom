@@ -2808,8 +2808,8 @@ class HazkeyServerState {
     /// - Parameters:
     ///   - is_suggest: サジェスト (入力中の候補) の場合はtrue、変換 ([Space]キー等) の場合はfalse
     ///   - focused: is_suggestがtrueの場合のみ意味を持つ。候補リストへフォーカスした変換モードならtrueで、
-    ///     補完的予測・通常変換・タイポ修正の全段をフルに返す。未フォーカスならfalseで、
-    ///     3段の優先順位のまま numSuggestions 件までしか返さない
+    ///     補完的予測・タイポ修正の補完的予測・通常変換・タイポ修正の全段をフルに返す。未フォーカスならfalseで、
+    ///     4段の優先順位のまま numSuggestions 件までしか返さない
     ///   - appliesTypoTimeBudget: 主変換が時間予算 (TypoCorrector.typoTimeBudget) を超えた場合に誤字の訂正を省略し、訂正案の評価も時間予算で打ち切るか
     /// - Returns: クライアントへ返す候補結果と、同じ位置に並んだサーバ側の候補リスト
     /// - Note: 絵文字とかな数字の候補は変換の場合だけ注入して、サジェストやライブ変換には混ぜない
@@ -2880,13 +2880,13 @@ class HazkeyServerState {
             is_suggest
             && serverConfig.currentProfile.suggestionListMode
                 == Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
-        // 予測表示時は「補完的予測 → 通常変換 → タイポ修正」の3段で並べる
+        // 予測表示時は「補完的予測 → タイポ修正の補完的予測 → 通常変換 → タイポ修正」の4段で並べる
         // numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
         // 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
         // 変換モードでは補完的予測を numCandidatesPerPage 件 (1ページ分) まで表示し、
         // 通常変換はページ数で切らず項目自体をフルに返して、タイポ修正はその後ろへ追加する
         // numSuggestions は未フォーカス表示数であり、変換モードの予測段の上限には使わない
-        // 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示しない
+        // 未フォーカスでは4段の優先順位のまま全体で numSuggestions 件までしか表示しない
         let suggestionLimit = Int(serverConfig.currentProfile.numSuggestions)
         let mainLimit = Int(serverConfig.currentProfile.numCandidatesPerPage)
         // 予測表示かつ変換モード (フォーカス済み) かどうか
@@ -3132,6 +3132,9 @@ class HazkeyServerState {
                 clientCandidates: &clientCandidates)
             predictionAppendedCount += 1
         }
+        // 2段目 (タイポ修正の補完的予測) の挿入位置。タイポ評価は通常変換の後で行うため、
+        // 1段目の末尾を記録しておき、後からここへ差し込む
+        let predictionTierEndIndex = clientCandidates.count
 
         var hiddenLiveCandidate: Candidate? = nil
         for candidate in converted.mainResults {
@@ -3231,7 +3234,7 @@ class HazkeyServerState {
             if !variants.isEmpty {
                 var correctionOptions = TypoCorrector.correctionOptions(from: options)
                 correctionOptions.N_best = 1
-                var evaluated: [(candidate: Candidate, reading: String, editCount: Int, kind: TypoCorrector.EditKind, adjustedValue: Double)] = []
+                var evaluated: [(candidate: Candidate, reading: String, editCount: Int, kind: TypoCorrector.EditKind, adjustedValue: Double, variantIndex: Int)] = []
                 let evaluationStartedAt = typoClock()
                 // 訂正案ごとに専用セッションを遅延確保する
                 // 同じ接続での再変換では確保済みのセッションを再利用し、主変換とは別のラティスを保つ
@@ -3253,7 +3256,8 @@ class HazkeyServerState {
                             candidate, variant.reading, variant.editCount, variant.edit.kind,
                             Double(candidate.value)
                                 - TypoCorrector.penalty(
-                                    editCount: variant.editCount, kind: variant.edit.kind, isSuggest: is_suggest)))
+                                    editCount: variant.editCount, kind: variant.edit.kind, isSuggest: is_suggest),
+                            index))
                     }
                 }
                 // 訂正案は常にニューラル変換なしで評価するため、基準値も同じ条件で測る必要がある
@@ -3302,7 +3306,88 @@ class HazkeyServerState {
                         allowsTrailingRomaji: allowsTrailingRomaji,
                         reading: { $0.reading }),
                     adjustedValue: { $0.adjustedValue })
-                // 予測表示時は3段目として通常変換の後ろ (末尾) へ、従来は先頭候補の直後へ挿入する
+                // 予測表示時は、提示が決まった訂正案だけを予測有効で再評価し、
+                // 補完的予測 (訂正後の読みより長く補完する候補) を2段目として1段目の直後へ差し込む
+                // 訂正案自体の提示判定 (shouldOffer・ペナルティ・競合選別) は既存処理のまま使い、
+                // 予測候補のスコアは通常変換の基準値と尺度が異なるため追加の閾値は課さず、順位と件数上限で絞る
+                // 再評価は提示確定後の最大 maxVariants 件だけなので、打鍵ごとの追加要求は最大3件に収まる
+                if usePrediction && !preferred.isEmpty {
+                    let tierLimit = focused ? mainLimit : suggestionLimit
+                    let predictionOptions = TypoCorrector.predictionCorrectionOptions(
+                        from: options, nBest: tierLimit * 2)
+                    var tier2InsertionIndex = predictionTierEndIndex
+                    var tier2AppendedCount = 0
+                    tier2Loop: for correction in preferred {
+                        if tier2AppendedCount >= tierLimit { break }
+                        // 打鍵時は既存の評価と同じ時間予算で打ち切る
+                        if appliesTypoTimeBudget
+                            && typoClock() - evaluationStartedAt >= typoEvaluationBudget
+                        {
+                            break
+                        }
+                        guard typoCorrectionSessionIDs.indices.contains(correction.variantIndex)
+                        else { continue }
+                        let result = try? converter.withSession(
+                            typoCorrectionSessionIDs[correction.variantIndex]
+                        ) {
+                            converter.requestCandidates(
+                                variants[correction.variantIndex].composingText,
+                                options: predictionOptions)
+                        }
+                        guard let result else { continue }
+                        for candidate in Self.complementaryPredictions(
+                            in: result.predictionResults,
+                            readingLength: correction.reading.count,
+                            limit: tierLimit - tier2AppendedCount)
+                        {
+                            // 既存段 (ユーザ辞書・1段目・通常変換) と同表層は出さない
+                            if appendedTexts.contains(candidate.text) { continue }
+                            // 未フォーカスでは全体で numSuggestions 件までのため、
+                            // 優先順位の低い通常変換の末尾を押し出して2段目を枠内へ入れる
+                            if !focused && clientCandidates.count >= suggestionLimit {
+                                guard
+                                    let removalIndex = clientCandidates.indices.reversed().first(
+                                        where: {
+                                            $0 >= tier2InsertionIndex
+                                                && Int32($0) != candidatesResult.liveTextIndex
+                                                && !clientCandidates[$0].isTypoCorrection
+                                        })
+                                else { break tier2Loop }
+                                clientCandidates.remove(at: removalIndex)
+                                serverCandidates.remove(at: removalIndex)
+                                annotationReadings.remove(at: removalIndex)
+                                if Int32(removalIndex) < candidatesResult.liveTextIndex {
+                                    candidatesResult.liveTextIndex -= 1
+                                }
+                            }
+                            appendedTexts.insert(candidate.text)
+                            // 4段目に同表層の訂正候補が重なって出ないよう、読み全体を覆う表記として記録する
+                            fullReadingAppendedTexts.insert(candidate.text)
+                            var client = Hazkey_Commands_CandidatesResult.Candidate()
+                            client.text = candidate.text
+                            client.subHiragana = String(
+                                fullHiraganaPreedit.dropFirst(hiraganaPreeditLen))
+                            client.isTypoCorrection = true
+                            clientCandidates.insert(client, at: tier2InsertionIndex)
+                            serverCandidates.insert(
+                                .fromTypoCorrection(
+                                    candidate: candidate,
+                                    correctedReading: katakanaNormalized(
+                                        candidate.data.map(\.ruby).joined()),
+                                    originalPrefixCount: copiedComposingText.convertTarget.count),
+                                at: tier2InsertionIndex)
+                            annotationReadings.insert(
+                                candidate.learningReadings(truncatedTo: correction.reading),
+                                at: tier2InsertionIndex)
+                            if Int32(tier2InsertionIndex) <= candidatesResult.liveTextIndex {
+                                candidatesResult.liveTextIndex += 1
+                            }
+                            tier2InsertionIndex += 1
+                            tier2AppendedCount += 1
+                        }
+                    }
+                }
+                // 予測表示時は4段目として通常変換の後ろ (末尾) へ、従来は先頭候補の直後へ挿入する
                 var insertionIndex =
                     usePrediction ? clientCandidates.count : min(1, clientCandidates.count)
                 for correction in preferred where !fullReadingAppendedTexts.contains(correction.candidate.text) {
