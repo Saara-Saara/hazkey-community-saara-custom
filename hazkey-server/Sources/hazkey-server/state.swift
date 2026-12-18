@@ -2883,8 +2883,9 @@ class HazkeyServerState {
         // 予測表示時は「補完的予測 → 通常変換 → タイポ修正」の3段で並べる
         // numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
         // 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
-        // 変換モードでは補完的予測を numSuggestions 件、通常変換を numCandidatesPerPage 件まで
-        // どちらも上限までフルに表示し、タイポ修正はその後ろへ追加する
+        // 変換モードでは補完的予測を numCandidatesPerPage 件 (1ページ分) まで表示し、
+        // 通常変換はページ数で切らず項目自体をフルに返して、タイポ修正はその後ろへ追加する
+        // numSuggestions は未フォーカス表示数であり、変換モードの予測段の上限には使わない
         // 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示しない
         let suggestionLimit = Int(serverConfig.currentProfile.numSuggestions)
         let mainLimit = Int(serverConfig.currentProfile.numCandidatesPerPage)
@@ -2901,7 +2902,7 @@ class HazkeyServerState {
                 // エンジンへの要求は表示枠の2倍にする
                 // 非補完的な予測候補の除去と、予測・通常変換・ユーザ辞書間の表記重複排除で
                 // 候補が減るため、表示枠ちょうどの要求では両段とも上限まで埋まらないことがある
-                return (suggestionLimit + mainLimit) * 2
+                return mainLimit * 6
             } else if usePrediction {
                 // 未フォーカスでは全体で numSuggestions 件までしか表示しないため、
                 // 非補完的な予測候補の除去と重複排除で減る分の余裕として2倍だけ要求する
@@ -3098,7 +3099,7 @@ class HazkeyServerState {
         // 高信頼の判定は predictionResults 内の順位で行う
         // (エンジンの順位付けを信頼し、スコア閾値の前例がないため新たな閾値は導入しない)
         // ユーザ辞書等と表記が重なって除外された分は後続の補完的予測で補い、
-        // 表示される補完的予測が numSuggestions 件までフルになるようにする
+        // 表示される補完的予測が上限までフルになるようにする
         let predictionCandidates =
             usePrediction
             ? Self.complementaryPredictions(
@@ -3110,7 +3111,8 @@ class HazkeyServerState {
         for candidate in predictionCandidates {
             if usePrediction {
                 // 未フォーカスではユーザ辞書等も含めた全体で numSuggestions 件まで
-                guard predictionAppendedCount < suggestionLimit,
+                // 変換モードでは予測段も1ページ分 (numCandidatesPerPage 件) までフルに表示する
+                guard predictionAppendedCount < (focused ? mainLimit : suggestionLimit),
                     focused || serverCandidates.count < suggestionLimit
                 else { break }
             } else {
@@ -3132,15 +3134,13 @@ class HazkeyServerState {
         }
 
         var hiddenLiveCandidate: Candidate? = nil
-        var mainAppendedCount = 0
         for candidate in converted.mainResults {
             let isExactMatch = candidate.rubyCount == hiraganaPreedit.count
-            // 変換モードでは通常変換段だけの件数で判定し、補完的予測やユーザ辞書に枠を食われないようにする
-            // 表記重複で除外された分は後続候補で補い、numCandidatesPerPage 件までフルに表示する
+            // 変換モードでは通常変換の項目自体をフルに返し、numCandidatesPerPage は1ページ表示数としてだけ使う
             // 未フォーカスでは全体で numSuggestions 件までのため、補完的予測の後ろの残り枠だけを使う
             let limitReached =
                 fullPrediction
-                ? mainAppendedCount >= mainLimit
+                ? false
                 : usePrediction
                     ? serverCandidates.count >= suggestionLimit
                     : !canAppend(
@@ -3189,7 +3189,6 @@ class HazkeyServerState {
                 serverCandidates: &serverCandidates,
                 clientCandidates: &clientCandidates
             )
-            mainAppendedCount += 1
         }
 
         let profile = serverConfig.currentProfile

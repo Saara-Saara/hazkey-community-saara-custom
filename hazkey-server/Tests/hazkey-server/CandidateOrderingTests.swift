@@ -8,8 +8,9 @@ import KanaKanjiConverterModule
 /// numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
 /// 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
 /// 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示せず、
-/// 変換モードでは補完的予測を numSuggestions 件、通常変換を numCandidatesPerPage 件まで
-/// どちらもフルに表示し、タイポ修正候補はその後ろへ追加する
+/// 変換モードでは補完的予測を numCandidatesPerPage 件 (1ページ分) まで表示し、
+/// 通常変換はページ数で切らず項目自体をフルに返して、タイポ修正候補はその後ろへ追加する
+/// numSuggestions は変換モードの予測段の上限には使わない
 /// 非補完的な予測候補は除去して通常変換 (mainResults) を優先する
 final class CandidateOrderingTests: HazkeyTestCase {
     private func makeCandidate(text: String, ruby: String) -> Candidate {
@@ -84,11 +85,11 @@ final class CandidateOrderingTests: HazkeyTestCase {
         // 候補総数はそれを超え、ページ送りで全段へ到達できる
         XCTAssertEqual(result.pageSize, 9)
         XCTAssertGreaterThan(result.candidates.count, Int(result.pageSize))
-        // 通常変換段が予測段に枠を食われず、numCandidatesPerPage 件まで表示される
+        // 変換モードの総数は numSuggestions + numCandidatesPerPage で止まらない
         let nonTypoCount = result.candidates.filter { !$0.isTypoCorrection }.count
-        XCTAssertGreaterThanOrEqual(
-            nonTypoCount, 9,
-            "main tier must fill numCandidatesPerPage: \(result.candidates.map(\.text))")
+        XCTAssertGreaterThan(
+            nonTypoCount, 12,
+            "focused tiers must not stop at numSuggestions + numCandidatesPerPage: \(result.candidates.map(\.text))")
         // 通常変換候補が予測枠に押し出されず表示される
         XCTAssertTrue(
             result.candidates.map(\.text).contains("漢字"),
