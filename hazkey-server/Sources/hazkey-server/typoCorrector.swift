@@ -973,6 +973,24 @@ enum TypoCorrector {
         return result
     }
 
+    /// 提示が決まった訂正案の補完的予測を取り出すための変換オプションを作る
+    ///
+    /// [correctionOptions] を土台に、日本語予測だけを有効化して要求件数を広げる
+    /// ニューラル変換と特殊候補プロバイダは訂正評価と同じく無効のままにする
+    ///
+    /// - Parameters:
+    ///   - options: 元の変換オプション
+    ///   - nBest: エンジンへ要求する候補数 (非補完的な予測の除去と重複排除で減る分の余裕を含む)
+    /// - Returns: 訂正案の補完的予測の取得専用に調整した変換オプション
+    static func predictionCorrectionOptions(
+        from options: ConvertRequestOptions, nBest: Int
+    ) -> ConvertRequestOptions {
+        var result = correctionOptions(from: options)
+        result.N_best = nBest
+        result.requireJapanesePrediction = .manualMix
+        return result
+    }
+
     /// その入力要素を訂正の対象にできるかを返す
     ///
     /// - Parameter element: 検査する入力要素

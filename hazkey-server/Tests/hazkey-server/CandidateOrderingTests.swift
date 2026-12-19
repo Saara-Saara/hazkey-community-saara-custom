@@ -3,11 +3,11 @@ import KanaKanjiConverterModule
 
 @testable import hazkey_server
 
-/// 予測表示時の候補3段並び (補完的予測 → 通常変換 → タイポ修正) のテスト
+/// 予測表示時の候補4段並び (補完的予測 → タイポ修正の補完的予測 → 通常変換 → タイポ修正) のテスト
 ///
 /// numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
 /// 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
-/// 未フォーカスでは3段の優先順位のまま全体で numSuggestions 件までしか表示せず、
+/// 未フォーカスでは4段の優先順位のまま全体で numSuggestions 件までしか表示せず、
 /// 変換モードでは補完的予測を numCandidatesPerPage 件 (1ページ分) まで表示し、
 /// 通常変換はページ数で切らず項目自体をフルに返して、タイポ修正候補はその後ろへ追加する
 /// numSuggestions は変換モードの予測段の上限には使わない
@@ -94,13 +94,10 @@ final class CandidateOrderingTests: HazkeyTestCase {
         XCTAssertTrue(
             result.candidates.map(\.text).contains("漢字"),
             "main conversion candidate missing: \(result.candidates.map(\.text))")
-        // タイポ修正候補が出る場合は、非訂正候補より後ろに並ぶ
-        let typoIndices = result.candidates.indices.filter { result.candidates[$0].isTypoCorrection }
-        if let firstTypo = typoIndices.first {
-            XCTAssertTrue(
-                result.candidates[firstTypo...].allSatisfy(\.isTypoCorrection),
-                "typo correction candidates must be the last tier: \(result.candidates.map(\.text))")
-        }
+        // 同じ表記が段をまたいで重複しない
+        XCTAssertEqual(
+            Set(result.candidates.map(\.text)).count, result.candidates.count,
+            "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
     }
 
     func testUnfocusedSuggestionShowsOnlyNumSuggestions() throws {
@@ -147,5 +144,86 @@ final class CandidateOrderingTests: HazkeyTestCase {
             return
         }
         XCTAssertEqual(result.pageSize, 9)
+    }
+
+    /// タイポ修正の補完的予測が2段目として通常変換より前に並ぶことを検証する
+    ///
+    /// ありがっとう は ありがとう への訂正が提示され、訂正後の読みからの補完的予測
+    /// (ありがとうございます等) がタイポ修正候補として通常変換の段より前に現れる
+    /// 4段目の訂正候補 (ありがとう) は通常変換の後ろに残る
+    func testTypoComplementaryPredictionIsSecondTierWhenFocused() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.useTypoCorrection = true
+        state.serverConfig.currentProfile.numSuggestions = 3
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+        // 打鍵時の時間予算による省略で結果が揺れないよう、予算は十分に長くする
+        state.typoTimeBudget = .seconds(10)
+        state.typoEvaluationBudget = .seconds(10)
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "ありがっとう" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        // 最初の冷えた変換は時間予算を超えることがあるため、通常変換を1回実行して温める
+        XCTAssertEqual(state.getCandidates(is_suggest: false).status, .success)
+        let response = state.getCandidates(is_suggest: true, focused: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        let typoIndices = result.candidates.indices.filter { result.candidates[$0].isTypoCorrection }
+        let nonTypoIndices = result.candidates.indices.filter { !result.candidates[$0].isTypoCorrection }
+        XCTAssertFalse(
+            typoIndices.isEmpty,
+            "typo correction candidates missing: \(result.candidates.map(\.text))")
+        // 2段目があるため、最初のタイポ修正候補は通常変換の末尾より前に現れる
+        if let firstTypo = typoIndices.first, let lastNonTypo = nonTypoIndices.last {
+            XCTAssertLessThan(
+                firstTypo, lastNonTypo,
+                "typo complementary predictions must precede the main tier: \(result.candidates.map(\.text))")
+        }
+        // 同じ表記が段をまたいで重複しない
+        XCTAssertEqual(
+            Set(result.candidates.map(\.text)).count, result.candidates.count,
+            "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
+    }
+
+    /// 未フォーカスではタイポ修正の補完的予測も含めて全体で numSuggestions 件までになることを検証する
+    func testUnfocusedSuggestionKeepsTypoPredictionWithinNumSuggestions() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.useTypoCorrection = true
+        state.serverConfig.currentProfile.numSuggestions = 5
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+        state.typoTimeBudget = .seconds(10)
+        state.typoEvaluationBudget = .seconds(10)
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "ありがっとう" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        XCTAssertEqual(state.getCandidates(is_suggest: false).status, .success)
+        let response = state.getCandidates(is_suggest: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        XCTAssertEqual(result.pageSize, 5)
+        XCTAssertLessThanOrEqual(
+            result.candidates.count, 5,
+            "unfocused suggestion must be capped: \(result.candidates.map(\.text))")
+        XCTAssertTrue(
+            result.candidates.contains(where: \.isTypoCorrection),
+            "typo correction candidate must fit in the unfocused frame: \(result.candidates.map(\.text))")
+        XCTAssertEqual(
+            Set(result.candidates.map(\.text)).count, result.candidates.count,
+            "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
     }
 }
