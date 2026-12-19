@@ -95,6 +95,9 @@ final class TypoCorrectorTests: XCTestCase {
             ("きにょうび", false, [1..<3]),
             ("こにゃく", false, [1..<3]),
             ("こんにゃく", false, []),
+            // 同一かなの重複や通常の促音は、それだけではトリガーにならない
+            ("ありががとう", false, []),
+            ("ありがっとう", false, []),
             ("にゅうりょく", false, []),
             ("しっぱいしt", false, []),
             ("しっぱいsh", false, []),

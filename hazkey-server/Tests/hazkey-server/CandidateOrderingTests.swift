@@ -148,7 +148,7 @@ final class CandidateOrderingTests: HazkeyTestCase {
 
     /// タイポ修正の補完的予測が2段目として通常変換より前に並ぶことを検証する
     ///
-    /// ありがっとう は ありがとう への訂正が提示され、訂正後の読みからの補完的予測
+    /// ありがっっとう (促音の連打がトリガー) は ありがとう への訂正が提示され、訂正後の読みからの補完的予測
     /// (ありがとうございます等) がタイポ修正候補として通常変換の段より前に現れる
     /// 4段目の訂正候補 (ありがとう) は通常変換の後ろに残る
     func testTypoComplementaryPredictionIsSecondTierWhenFocused() throws {
@@ -164,7 +164,7 @@ final class CandidateOrderingTests: HazkeyTestCase {
         state.typoEvaluationBudget = .seconds(10)
 
         XCTAssertEqual(state.createComposingTextInstanse().status, .success)
-        for character in "ありがっとう" {
+        for character in "ありがっっとう" {
             XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
         }
         // 最初の冷えた変換は時間予算を超えることがあるため、通常変換を1回実行して温める
@@ -205,7 +205,7 @@ final class CandidateOrderingTests: HazkeyTestCase {
         state.typoEvaluationBudget = .seconds(10)
 
         XCTAssertEqual(state.createComposingTextInstanse().status, .success)
-        for character in "ありがっとう" {
+        for character in "ありがっっとう" {
             XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
         }
         XCTAssertEqual(state.getCandidates(is_suggest: false).status, .success)
