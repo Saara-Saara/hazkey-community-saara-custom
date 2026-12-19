@@ -32,7 +32,7 @@ final class TypoCorrectionCalibrationTests: XCTestCase {
 
     /// トリガを持たない通常の読みの集合
     ///
-    /// タイポ訂正のトリガが発生せず、訂正候補の変種も生成されないことを検証する
+    /// タイポ訂正のトリガが発生せず、読みベースの挿入訂正の案が生じても提示されないことを検証する
     private static let negativeNoTriggerFixtures = ["わたしはがくせいです", "ありがとうございます"]
     /// トリガを持つが訂正がペナルティを下回る入力の集合
     ///
@@ -218,9 +218,13 @@ final class TypoCorrectionCalibrationTests: XCTestCase {
         for reading in Self.negativeNoTriggerFixtures {
             let text = compose(reading)
             XCTAssertTrue(TypoCorrector.triggers(in: text.convertTarget).isEmpty, reading)
-            XCTAssertTrue(
-                TypoCorrector.variants(
-                    of: text, triggers: TypoCorrector.triggers(in: text.convertTarget)).isEmpty,
+            // 読みベースの挿入訂正の案は生じるが、ペナルティにより提示されない
+            let baseline = try XCTUnwrap(bestExact(text, converter: converter, options: options), reading)
+            let corrected = try XCTUnwrap(bestCorrection(text, converter: converter, options: options), reading)
+            XCTAssertFalse(
+                TypoCorrector.shouldOffer(
+                    variantValue: Double(corrected.candidate.value), baselineValue: Double(baseline.value),
+                    editCount: corrected.editCount, kind: corrected.kind),
                 reading)
         }
 
@@ -477,6 +481,56 @@ final class TypoCorrectionCalibrationTests: XCTestCase {
                     variantValue: Double(kaxiCorrected.candidate.value), baselineValue: Double(kaxiBaseline.value),
                     editCount: kaxiCorrected.editCount, kind: kaxiCorrected.kind),
                 "kaxi")
+        }
+    }
+
+    /// 読みベース訂正のペナルティが、誤字と正しい読みを分離することを検証する
+    ///
+    /// 同一かな重複・余分な促音・数字の混入・長音符の抜けの誤字は訂正が提示され、
+    /// 正しい重複や促音を含む読みはペナルティにより抑制されることを確かめる
+    ///
+    /// - Throws: 辞書が未チェックアウトの場合は XCTSkip を送出する
+    func testReadingBasedPenaltySeparatesTyposFromValidReadings() throws {
+        try withCalibrationConverter { converter, options in
+            // 辞書依存の前提: 訂正後の読みの候補が元の読みの基準をペナルティ12より大きく上回る
+            let positives: [(input: String, expected: String, kind: TypoCorrector.EditKind)] = [
+                ("ありががとう", "ありがとう", .duplicatedKana),
+                ("ありがっとう", "ありがとう", .extraSokuon),
+                ("など7", "など", .strayNonKana),
+                ("らめん", "ラーメン", .missingLongVowel),
+            ]
+            for fixture in positives {
+                let text = compose(fixture.input)
+                XCTAssertTrue(
+                    TypoCorrector.triggers(in: text.convertTarget, allowsTrailingRomaji: true).isEmpty,
+                    fixture.input)
+                let baseline = try XCTUnwrap(bestExact(text, converter: converter, options: options), fixture.input)
+                let corrected = try XCTUnwrap(
+                    bestCorrection(
+                        text, converter: converter, options: options, allowsTrailingRomaji: true),
+                    fixture.input)
+                XCTAssertEqual(corrected.candidate.text, fixture.expected, fixture.input)
+                XCTAssertEqual(corrected.kind, fixture.kind, fixture.input)
+                XCTAssertTrue(
+                    TypoCorrector.shouldOffer(
+                        variantValue: Double(corrected.candidate.value), baselineValue: Double(baseline.value),
+                        editCount: corrected.editCount, kind: corrected.kind),
+                    fixture.input)
+            }
+
+            // 正しい重複 (ままごと) と正しい促音 (しっかりと) では案が生じても提示されない
+            for input in ["ままごと", "しっかりと"] {
+                let text = compose(input)
+                let baseline = try XCTUnwrap(bestExact(text, converter: converter, options: options), input)
+                let corrected = try XCTUnwrap(
+                    bestCorrection(text, converter: converter, options: options, allowsTrailingRomaji: true),
+                    input)
+                XCTAssertFalse(
+                    TypoCorrector.shouldOffer(
+                        variantValue: Double(corrected.candidate.value), baselineValue: Double(baseline.value),
+                        editCount: corrected.editCount, kind: corrected.kind),
+                    input)
+            }
         }
     }
 }

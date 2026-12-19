@@ -192,6 +192,47 @@ final class CandidateOrderingTests: HazkeyTestCase {
             "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
     }
 
+    /// 読みベース訂正 (同一かな重複) の補完的予測も2段目として通常変換より前に並ぶことを検証する
+    ///
+    /// ありががとう はトリガーを持たないが、重複除去で ありがとう への訂正が提示され、
+    /// 訂正後の読みからの補完的予測がタイポ修正候補として通常変換の段より前に現れる
+    func testReadingBasedTypoComplementaryPredictionIsSecondTierWhenFocused() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.useTypoCorrection = true
+        state.serverConfig.currentProfile.numSuggestions = 3
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+        state.typoTimeBudget = .seconds(10)
+        state.typoEvaluationBudget = .seconds(10)
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "ありががとう" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        XCTAssertEqual(state.getCandidates(is_suggest: false).status, .success)
+        let response = state.getCandidates(is_suggest: true, focused: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        let typoIndices = result.candidates.indices.filter { result.candidates[$0].isTypoCorrection }
+        let nonTypoIndices = result.candidates.indices.filter { !result.candidates[$0].isTypoCorrection }
+        XCTAssertFalse(
+            typoIndices.isEmpty,
+            "typo correction candidates missing: \(result.candidates.map(\.text))")
+        if let firstTypo = typoIndices.first, let lastNonTypo = nonTypoIndices.last {
+            XCTAssertLessThan(
+                firstTypo, lastNonTypo,
+                "typo complementary predictions must precede the main tier: \(result.candidates.map(\.text))")
+        }
+        XCTAssertEqual(
+            Set(result.candidates.map(\.text)).count, result.candidates.count,
+            "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
+    }
+
     /// 未フォーカスではタイポ修正の補完的予測も含めて全体で numSuggestions 件までになることを検証する
     func testUnfocusedSuggestionKeepsTypoPredictionWithinNumSuggestions() throws {
         let state = HazkeyServerState()

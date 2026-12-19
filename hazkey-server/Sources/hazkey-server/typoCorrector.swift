@@ -50,6 +50,42 @@ enum TypoCorrector {
         ///
         /// 例: [goxaimasu] (ごぁいます) では、[x]を[z]へ戻して ございます とする
         case smallKanaKey
+        /// 読みに連続した同一かなの重複を1文字除去する (読みベース)
+        ///
+        /// 例: ありががとう では、重複した[が]を除去して ありがとう とする
+        ///
+        /// 入力テーブルに依存しないため、カスタムテーブルでも効く
+        /// [ここ] [まま] のような正しい重複でも案は生じるため、提示はスコア判定に委ねる
+        case duplicatedKana
+        /// 読みに混ざった数字・記号を除去する (読みベース)
+        ///
+        /// 例: など7 では、混ざった[7]を除去して など とする
+        case strayNonKana
+        /// 読みに余分に入った促音[っ]を除去する (読みベース)
+        ///
+        /// 例: ありがっとう では、[っ]を除去して ありがとう とする
+        ///
+        /// [きって] のような正しい促音でも案は生じるため、提示はスコア判定に委ねる
+        case extraSokuon
+        /// 抜けた促音[っ]を補う (読みベース)
+        ///
+        /// 例: きて では、[て]の直前へ[っ]を挿入して きって とする
+        ///
+        /// 正しい読みでも案が生じるため、通常変換でだけ試す
+        case missingSokuon
+        /// 抜けた撥音[ん]を補う (読みベース)
+        ///
+        /// 例: かじ では、[じ]の直前へ[ん]を挿入して かんじ とする
+        ///
+        /// [missingN] や [missingNBeforeNaRow] と違い入力キー列を前提にしないため、カスタムテーブルでも効く
+        /// 正しい読みでも案が生じるため、通常変換でだけ試す
+        case missingNReading
+        /// 抜けた長音符[ー]を補う (読みベース)
+        ///
+        /// 例: らめん では、[め]の直前へ[ー]を挿入して らーめん とする
+        ///
+        /// 正しい読みでも案が生じるため、通常変換でだけ試す
+        case missingLongVowel
     }
 
     /// 1回の訂正の内容を表す
@@ -63,6 +99,9 @@ enum TypoCorrector {
         /// collapsedRepeatsでは影響範囲を特定せず、0を使用する (縮約は入力の複数箇所へまたがるため)
         ///
         /// missingNBeforeNaRowでは[ん]を挿入する前の[n]の入力位置、smallKanaKeyでは置き換えた[x] [l]の入力位置
+        ///
+        /// 読みベースの種別 (duplicatedKana・strayNonKana・extraSokuon・missingSokuon・missingNReading・missingLongVowel)
+        /// では入力位置ではなく読みの位置 (除去する文字の位置、または挿入する位置)
         let position: Int
         /// 訂正の種別
         let kind: EditKind
@@ -84,6 +123,8 @@ enum TypoCorrector {
             case .vowelTransposition: max(0, position - 1)..<(position + 2)
             case .missingNBeforeNaRow: position..<(position + 2)
             case .smallKanaKey: position..<(position + 2)
+            case .duplicatedKana, .strayNonKana, .extraSokuon: position..<(position + 1)
+            case .missingSokuon, .missingNReading, .missingLongVowel: max(0, position - 1)..<position
             }
         }
     }
@@ -212,6 +253,27 @@ enum TypoCorrector {
     ///
     /// [ou] と [ei] は長音の綴りとして頻出し (こう、せい)、[uo] や [ie] の打ち間違いである見込みが小さいため、評価の枠を使わない
     static let transpositionExcludedVowelPairs: Set<String> = ["ou", "ei"]
+    /// 同一かな重複の除去 ([EditKind.duplicatedKana]) を試す読みの最小文字数
+    ///
+    /// [ここ] [まま] [バナナ] のような短い正しい重複では案を作らない
+    static let minDuplicatedKanaReadingLength = 4
+    /// 同一かな重複の除去を試す箇所の上限 (サジェストでは読みの末尾に最も近い1箇所だけ)
+    static let maxDuplicatedKanaSites = 2
+    /// 余分な促音の除去 ([EditKind.extraSokuon]) を試す読みの最小文字数
+    ///
+    /// [きって] [がっこう] [しっかり] のような短い正しい促音では案を作らない
+    static let minExtraSokuonReadingLength = 5
+    /// 余分な促音の除去を試す箇所の上限 (サジェストでは読みの末尾に最も近い1箇所だけ)
+    static let maxExtraSokuonSites = 2
+    /// 読みベースの挿入訂正 ([EditKind.missingSokuon]・[EditKind.missingNReading]・[EditKind.missingLongVowel]) の案の上限
+    ///
+    /// 正しい読みでも案が生じるため通常変換でだけ試し、評価する案の数をこの上限で抑える
+    /// な行の前の[ん]の抜け、[ん]の抜け、[っ]の抜け、[ー]の抜けの順に優先し、同じ優先度では読みの末尾に近い箇所から採る
+    static let maxReadingInsertionVariants = 4
+    /// 読みベース訂正全体の案の上限
+    ///
+    /// 打鍵ごとの追加の変換を抑えるため、削除系と挿入系を合わせてこの数までにする
+    static let maxReadingBasedVariants = 6
 
     /// 読みから訂正の手がかり (トリガー) を検出する
     ///
@@ -297,11 +359,18 @@ enum TypoCorrector {
     ///
     /// 小書きの母音は外来音などで正しく使われるため、読みのトリガーにはせず、入力のキーから直接探す
     ///
-    /// トリガーがある場合は、残りの枠で E7 を加える
+    /// トリガーがある場合は、残りの枠で E7 と読みベースの削除訂正を加える
     ///
-    /// トリガーが無い場合は E7 の案を返し、案が無く allowsTriggerlessVowelTransposition が真の時に限り、母音の入れ替わり ([EditKind.vowelTransposition]) と、通常変換ではな行の前の [ん] の抜け ([EditKind.missingNBeforeNaRow]) の案を返す
+    /// トリガーが無い場合は、読みベースの削除訂正 ([EditKind.strayNonKana]・[EditKind.duplicatedKana]・[EditKind.extraSokuon]) と
+    /// E7 の案を返し、E7 の案が無く allowsTriggerlessVowelTransposition が真の時に限り、母音の入れ替わり ([EditKind.vowelTransposition]) と、
+    /// 通常変換ではな行の前の [ん] の抜け ([EditKind.missingNBeforeNaRow]) の案も返す
     ///
-    /// サジェスト (isSuggest が真) では、打鍵ごとの追加の変換を抑えるため、母音の入れ替わりと E7 は読みの末尾に最も近い1箇所だけを試す
+    /// 読みベース訂正は入力テーブルに依存しないため、allowsTriggerlessVowelTransposition によらず試す
+    /// 挿入訂正 ([EditKind.missingSokuon]・[EditKind.missingNReading]・[EditKind.missingLongVowel]) は
+    /// 正しい読みでも案が生じるため、トリガーが無く通常変換の時にだけ、[maxReadingInsertionVariants] 件まで加える
+    ///
+    /// サジェスト (isSuggest が真) では、打鍵ごとの追加の変換を抑えるため、母音の入れ替わりと E7 は読みの末尾に最も近い1箇所だけを試し、
+    /// 読みベースの削除訂正も箇所数を絞る
     ///
     /// - Parameters:
     ///   - text: 訂正の対象となる組成テキスト
@@ -310,8 +379,8 @@ enum TypoCorrector {
     ///   - frozenAsciiInputStyle: 文節境界の分割で凍結 ([InputTableID.empty]) された残留 ASCII 英字をローマ字変換へ昇格させる入力スタイル (かな入力モード等ではnil)
     ///   - allowsTriggerlessVowelTransposition: トリガーが無い時に母音の入れ替わりと [ん] の抜けを試すか (デフォルトはfalse。ローマ字入力だけで真にする)
     ///   - isSuggest: サジェストのための訂正案か (デフォルトはfalse。真なら母音の入れ替わりと E7 は末尾に最も近い1箇所だけを試し、[ん] の抜けは試さない)
-    /// - Returns: 生成した訂正案の一覧 (編集の種類と位置の順)
-    /// - Note: 読みの長さが [maxReadingLength] を超える場合は空を返す。トリガーが無い場合は、E7 の案が無く、母音の入れ替わりも試さなければ空を返す
+    /// - Returns: 生成した訂正案の一覧 (評価の優先順)
+    /// - Note: 読みの長さが [maxReadingLength] を超える場合は空を返す
     static func variants(
         of text: ComposingText,
         triggers: [Trigger],
@@ -322,17 +391,33 @@ enum TypoCorrector {
     ) -> [Variant] {
         guard text.convertTarget.count <= maxReadingLength else { return [] }
         guard !triggers.isEmpty else {
+            // 読みベースの削除訂正は入力テーブルによらず試す
+            // 数字・記号の混入は手がかりが強いため先に、重複と余分な促音は E7 の後ろに置く
+            let deletionVariants = readingDeletionVariants(of: text, isSuggest: isSuggest)
             let smallKanaKeyVariants = smallKanaKeyVariants(
                 of: text, maxSites: isSuggest ? 1 : maxVariants, allowsTrailingRomaji: allowsTrailingRomaji)
-            guard smallKanaKeyVariants.isEmpty else { return smallKanaKeyVariants }
-            guard allowsTriggerlessVowelTransposition else { return [] }
-            var results = vowelTranspositionVariants(
-                of: text, allowsTrailingRomaji: allowsTrailingRomaji, isSuggest: isSuggest)
-            if !isSuggest {
-                for variant in missingNBeforeNaRowVariants(of: text, allowsTrailingRomaji: allowsTrailingRomaji)
-                where !results.contains(where: { $0.reading == variant.reading }) {
+            var results: [Variant] = []
+            func appendUnique(_ variants: [Variant]) {
+                for variant in variants where !results.contains(where: { $0.reading == variant.reading }) {
                     results.append(variant)
                 }
+            }
+            appendUnique(deletionVariants.filter { $0.edit.kind == .strayNonKana })
+            appendUnique(smallKanaKeyVariants)
+            appendUnique(deletionVariants.filter { $0.edit.kind != .strayNonKana })
+            if smallKanaKeyVariants.isEmpty, allowsTriggerlessVowelTransposition {
+                appendUnique(vowelTranspositionVariants(
+                    of: text, allowsTrailingRomaji: allowsTrailingRomaji, isSuggest: isSuggest))
+                if !isSuggest {
+                    appendUnique(missingNBeforeNaRowVariants(
+                        of: text, allowsTrailingRomaji: allowsTrailingRomaji))
+                }
+            }
+            if !isSuggest {
+                // 挿入訂正は正しい読みでも案が生じるため、通常変換でだけ上限付きで加える
+                let readingBasedCount = results.filter { isReadingBased($0.edit.kind) }.count
+                let insertionLimit = max(0, maxReadingBasedVariants - readingBasedCount)
+                appendUnique(Array(readingInsertionVariants(of: text).prefix(insertionLimit)))
             }
             return results
         }
@@ -636,7 +721,248 @@ enum TypoCorrector {
             }
             slotCount += sites.count
         }
+        // 読みベースの削除訂正は、トリガーがある読みでも残りの枠で加える
+        // 挿入訂正はトリガーの訂正を優先するため、ここでは試さない
+        if slotCount < maxVariants {
+            for variant in readingDeletionVariants(of: text, isSuggest: isSuggest)
+            where slotCount < maxVariants
+                && !results.contains(where: { $0.reading == variant.reading })
+            {
+                results.append(variant)
+                slotCount += 1
+            }
+        }
         return results
+    }
+
+    /// 読みだけを見て、余分な文字を除去する訂正案を作る (読みベースの削除訂正)
+    ///
+    /// 入力要素ではなく読みの文字列を編集するため、入力テーブルによらず効く
+    /// 訂正後の読みは凍結要素 ([InputTableID.empty] の mapped) として組み直し、文節区切りの要素は末尾へ保つ
+    ///
+    /// 対象は、かなだけの読み (数字・記号の混入を除く) で、カーソルが末尾にあり、直接入力を含まない場合に限る
+    /// 読みに ASCII 英字が残る場合は残留ローマ字の訂正に任せ、ここでは試さない
+    ///
+    /// 数字・記号の除去 ([EditKind.strayNonKana]) は、かなの直後に数字・記号が1文字だけ混ざり、
+    /// かな部分が2文字以上の場合に限る ([3つ] のような先頭の数字は対象外)
+    ///
+    /// 同一かな重複の除去 ([EditKind.duplicatedKana]) は読みが [minDuplicatedKanaReadingLength] 文字以上の場合に、
+    /// 促音・撥音・長音符・小書きかな以外の同一かなの並びから1文字を除去する
+    /// 余分な促音の除去 ([EditKind.extraSokuon]) は読みが [minExtraSokuonReadingLength] 文字以上の場合に、
+    /// 単独の[っ] (母音・[ん]・[ー]・小書きかなの直前を除く) を除去する
+    /// いずれも読みの末尾に近い箇所から、サジェストでは1箇所、通常変換では上限箇所まで試す
+    ///
+    /// - Parameters:
+    ///   - text: 訂正の対象となる組成テキスト
+    ///   - isSuggest: サジェストのための訂正案か
+    /// - Returns: 生成した訂正案の一覧 (数字・記号、重複、余分な促音の順)
+    private static func readingDeletionVariants(of text: ComposingText, isSuggest: Bool) -> [Variant] {
+        let chars = Array(text.convertTarget)
+        guard text.isAtEndIndex, !chars.isEmpty,
+            !text.input.contains(where: { $0.inputStyle == .direct }),
+            !chars.contains(where: { $0.isASCII && $0.isLetter }),
+            chars.allSatisfy({ isReadingKana($0) || isStrayNonKana($0) })
+        else { return [] }
+        var results: [Variant] = []
+        // 数字・記号の混入は1文字の場合だけ除去する
+        let strayIndices = chars.indices.filter { isStrayNonKana(chars[$0]) }
+        if strayIndices.count == 1, let index = strayIndices.first {
+            let kanaCount = chars.count - 1
+            if kanaCount >= 2, index >= 1, isReadingKana(chars[index - 1]),
+                index + 1 == chars.count || isReadingKana(chars[index + 1])
+            {
+                var corrected = chars
+                corrected.remove(at: index)
+                if let variant = readingVariant(
+                    of: text, corrected: corrected, edit: Edit(position: index, kind: .strayNonKana))
+                {
+                    results.append(variant)
+                }
+            }
+            // 数字・記号が混ざる読みでは、他の削除訂正は試さない
+            return results
+        }
+        guard strayIndices.isEmpty else { return [] }
+        // 同一かなの重複から1文字を除去する
+        if chars.count >= minDuplicatedKanaReadingLength {
+            var runStarts: [Int] = []
+            var index = 0
+            while index < chars.count {
+                var end = index + 1
+                while end < chars.count, chars[end] == chars[index] { end += 1 }
+                if end - index >= 2, !repeatableKana.contains(chars[index]),
+                    !"ッンーャュョァィゥェォヮ".contains(chars[index])
+                {
+                    runStarts.append(index)
+                }
+                index = end
+            }
+            let siteLimit = isSuggest ? 1 : maxDuplicatedKanaSites
+            for start in runStarts.reversed().prefix(siteLimit) {
+                var corrected = chars
+                corrected.remove(at: start + 1)
+                if let variant = readingVariant(
+                    of: text, corrected: corrected, edit: Edit(position: start, kind: .duplicatedKana))
+                {
+                    results.append(variant)
+                }
+            }
+        }
+        // 単独の促音を除去する
+        if chars.count >= minExtraSokuonReadingLength {
+            let sokuonIndices = chars.indices.filter { index in
+                (chars[index] == "っ" || chars[index] == "ッ")
+                    && index >= 1 && index + 1 < chars.count
+                    && isReadingKana(chars[index - 1]) && chars[index - 1] != chars[index]
+                    && isReadingKana(chars[index + 1]) && chars[index + 1] != chars[index]
+                    && !"あいうえおんーアイウエオン".contains(chars[index + 1])
+                    && !smallKana.contains(chars[index + 1])
+            }
+            let siteLimit = isSuggest ? 1 : maxExtraSokuonSites
+            for index in sokuonIndices.reversed().prefix(siteLimit) {
+                var corrected = chars
+                corrected.remove(at: index)
+                if let variant = readingVariant(
+                    of: text, corrected: corrected, edit: Edit(position: index, kind: .extraSokuon))
+                {
+                    results.append(variant)
+                }
+            }
+        }
+        return results
+    }
+
+    /// 読みだけを見て、抜けた[ん]・[っ]・[ー]を補う訂正案を作る (読みベースの挿入訂正)
+    ///
+    /// 正しい読みでも案が生じるため、呼び出し側で通常変換の場合にだけ使う
+    /// 対象は、かなだけの読みで、カーソルが末尾にあり、直接入力を含まない場合に限る
+    ///
+    /// 挿入位置は読みの途中 (先頭と末尾を除く) で、直前が[ん]・[っ]・[ー]の位置と、直後が[ん]・[っ]・[ー]・小書きかなの位置は除く
+    /// [ん]は母音とや行の直前には挿入しない。[っ]はか・さ・た・ぱ行の直前にだけ挿入する
+    ///
+    /// な行の前の[ん]、その他の[ん]、[っ]、[ー]の順に優先し、同じ優先度では読みの末尾に近い箇所から
+    /// [maxReadingInsertionVariants] 件まで返す。カタカナの読みでは[ン]・[ッ]・[ー]を挿入する
+    ///
+    /// - Parameter text: 訂正の対象となる組成テキスト
+    /// - Returns: 生成した訂正案の一覧 (優先順)
+    private static func readingInsertionVariants(of text: ComposingText) -> [Variant] {
+        let chars = Array(text.convertTarget)
+        guard text.isAtEndIndex, chars.count >= 2,
+            !text.input.contains(where: { $0.inputStyle == .direct }),
+            chars.allSatisfy(isReadingKana)
+        else { return [] }
+        // 優先度、挿入位置、種別、挿入する文字
+        var sites: [(priority: Int, position: Int, kind: EditKind, inserted: Character)] = []
+        for index in 1..<chars.count {
+            let previous = chars[index - 1]
+            let next = chars[index]
+            guard !"んっーンッ".contains(previous), !"んっーンッ".contains(next),
+                !smallKana.contains(next)
+            else { continue }
+            let katakana = isKatakana(previous)
+            if !"あいうえおやゆよアイウエオヤユヨ".contains(next) {
+                let priority = "なにぬねのナニヌネノ".contains(next) ? 0 : 1
+                sites.append((priority, index, .missingNReading, katakana ? "ン" : "ん"))
+            }
+            if "かきくけこさしすせそたちつてとぱぴぷぺぽカキクケコサシスセソタチツテトパピプペポ".contains(next) {
+                sites.append((2, index, .missingSokuon, katakana ? "ッ" : "っ"))
+            }
+            sites.append((3, index, .missingLongVowel, "ー"))
+        }
+        let ordered = sites.sorted {
+            $0.priority != $1.priority ? $0.priority < $1.priority : $0.position > $1.position
+        }
+        var results: [Variant] = []
+        for site in ordered.prefix(maxReadingInsertionVariants) {
+            var corrected = chars
+            corrected.insert(site.inserted, at: site.position)
+            if let variant = readingVariant(
+                of: text, corrected: corrected, edit: Edit(position: site.position, kind: site.kind))
+            {
+                results.append(variant)
+            }
+        }
+        return results
+    }
+
+    /// 読みベース訂正の種別かを返す
+    ///
+    /// - Parameter kind: 検査する訂正の種別
+    /// - Returns: 読みだけを見て生成する種別ならtrue
+    private static func isReadingBased(_ kind: EditKind) -> Bool {
+        switch kind {
+        case .duplicatedKana, .strayNonKana, .extraSokuon, .missingSokuon, .missingNReading,
+            .missingLongVowel:
+            true
+        case .repeatedKey, .strayRomaji, .adjacentSwap, .missingVowel, .collapsedRepeats,
+            .adjacentKey, .missingN, .vowelTransposition, .missingNBeforeNaRow, .smallKanaKey:
+            false
+        }
+    }
+
+    /// 訂正後の読みから、凍結要素で組み直した訂正案を作る
+    ///
+    /// 文節区切りの要素は元の個数を末尾へ保つ
+    /// 再構成した読みが訂正後の読みと一致しない場合は採用しない
+    ///
+    /// - Parameters:
+    ///   - text: 元の組成テキスト
+    ///   - corrected: 訂正後の読み
+    ///   - edit: この訂正案を生成した編集
+    /// - Returns: 訂正案 (再構成に失敗した場合はnil)
+    private static func readingVariant(
+        of text: ComposingText, corrected: [Character], edit: Edit
+    ) -> Variant? {
+        var elements = corrected.map {
+            ComposingText.InputElement(piece: .character($0), inputStyle: .mapped(id: .empty))
+        }
+        elements.append(contentsOf: text.input.filter { $0.piece == .compositionSeparator })
+        var candidate = ComposingText()
+        candidate.insertAtCursorPosition(elements)
+        guard candidate.convertTarget == String(corrected) else { return nil }
+        return Variant(composingText: candidate, reading: String(corrected), edit: edit)
+    }
+
+    /// 小書きかな (ひらがな・カタカナ)
+    private static let smallKana: Set<Character> = [
+        "ゃ", "ゅ", "ょ", "ぁ", "ぃ", "ぅ", "ぇ", "ぉ", "ゎ",
+        "ャ", "ュ", "ョ", "ァ", "ィ", "ゥ", "ェ", "ォ", "ヮ",
+    ]
+
+    /// その文字が読みのかな (ひらがな・カタカナ・長音符) かを返す
+    ///
+    /// - Parameter character: 検査する文字
+    /// - Returns: 全スカラがひらがな・カタカナ・長音符のいずれかならtrue
+    private static func isReadingKana(_ character: Character) -> Bool {
+        let scalars = Array(character.unicodeScalars)
+        return !scalars.isEmpty && scalars.allSatisfy {
+            (0x3041...0x3096).contains($0.value)
+                || (0x3099...0x309a).contains($0.value)
+                || (0x30a1...0x30f6).contains($0.value)
+                || $0.value == 0x30fc
+        }
+    }
+
+    /// その文字がカタカナかを返す
+    ///
+    /// - Parameter character: 検査する文字
+    /// - Returns: 全スカラがカタカナならtrue
+    private static func isKatakana(_ character: Character) -> Bool {
+        let scalars = Array(character.unicodeScalars)
+        return !scalars.isEmpty && scalars.allSatisfy { (0x30a1...0x30f6).contains($0.value) }
+    }
+
+    /// その文字が読みに混ざった数字・記号かを返す
+    ///
+    /// ASCII数字・全角数字・ASCII記号を対象とし、日本語の句読点などは意図した入力として除く
+    ///
+    /// - Parameter character: 検査する文字
+    /// - Returns: 数字・記号ならtrue
+    private static func isStrayNonKana(_ character: Character) -> Bool {
+        if "０１２３４５６７８９".contains(character) { return true }
+        guard character.isASCII else { return false }
+        return character.isNumber
+            || "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".contains(character)
     }
 
     /// 子音に続く2つの母音キーの順序を入れ替えた訂正案を作る (母音の入れ替わり)
@@ -925,6 +1251,7 @@ enum TypoCorrector {
     ///   - isSuggest: サジェストのための訂正案か (デフォルトはfalse)
     /// - Returns: 最初の1編集は [typoEditPenalty] (サジェスト以外の母音の入れ替わりは [triggerlessTranspositionPenalty])、2編集目以降は1編集あたり [additionalEditPenalty] を加算した値 (0以下は0)
     /// - Note: サジェストの母音の入れ替わりに軽いペナルティを使わないのは、入力途中の正しい語 (会議を試合 の打鍵途中の かいぎをしあ 等) でも訂正案のスコア差が +11 程度まで上がるため
+    /// - Note: 読みベース訂正も、正しい読みで案が生じる種別があるため、軽いペナルティは使わず [typoEditPenalty] を使う
     static func penalty(editCount: Int, kind: EditKind, isSuggest: Bool = false) -> Double {
         guard editCount > 0 else { return 0 }
         let firstEditPenalty =
@@ -1093,7 +1420,8 @@ enum TypoCorrector {
             let suffixStart = editedCount - commonSuffix
             localSpan = max(0, min(commonPrefix, suffixStart) - 1)..<min(editedCount, max(commonPrefix, suffixStart) + 1)
         case .strayRomaji, .adjacentSwap, .missingVowel, .collapsedRepeats, .adjacentKey, .missingN,
-            .vowelTransposition, .missingNBeforeNaRow, .smallKanaKey:
+            .vowelTransposition, .missingNBeforeNaRow, .smallKanaKey, .duplicatedKana, .strayNonKana,
+            .extraSokuon, .missingSokuon, .missingNReading, .missingLongVowel:
             let editedRange: Range<Int> =
                 switch edit.kind {
                 case .strayRomaji: edit.position..<edit.position
@@ -1105,6 +1433,9 @@ enum TypoCorrector {
                 case .vowelTransposition: edit.position..<(edit.position + 2)
                 case .missingNBeforeNaRow: edit.position..<(edit.position + 4)
                 case .smallKanaKey: edit.position..<(edit.position + 2)
+                case .duplicatedKana, .strayNonKana, .extraSokuon: edit.position..<edit.position
+                case .missingSokuon, .missingNReading, .missingLongVowel:
+                    (edit.position - 1)..<(edit.position + 1)
                 case .repeatedKey: edit.position..<edit.position  // 上の分岐で処理済み
                 }
             let localStart = max(0, editedRange.lowerBound - 1)

@@ -95,9 +95,10 @@ final class TypoCorrectorTests: XCTestCase {
             ("きにょうび", false, [1..<3]),
             ("こにゃく", false, [1..<3]),
             ("こんにゃく", false, []),
-            // 同一かなの重複や通常の促音は、それだけではトリガーにならない
+            // 同一かなの重複や通常の促音は、それだけではトリガーにならない (読みベース訂正の対象にはなる)
             ("ありががとう", false, []),
             ("ありがっとう", false, []),
+            ("など7", false, []),
             ("にゅうりょく", false, []),
             ("しっぱいしt", false, []),
             ("しっぱいsh", false, []),
@@ -268,11 +269,11 @@ final class TypoCorrectorTests: XCTestCase {
                 .contains { $0.reading == "にほん" && $0.edit.kind == .strayRomaji })
     }
 
-    /// トリガーが無い入力では、母音の入れ替わりを許可しない限り訂正候補が生成されないことを検証する
+    /// トリガーも読みベース訂正の手がかりも無い短い読みでは、サジェストで訂正候補が生成されないことを検証する
     func testNoTriggerYieldsNoVariant() {
-        let text = compose("shippaishita")
+        let text = readingInput("かんじ")
         XCTAssertTrue(TypoCorrector.triggers(in: text.convertTarget).isEmpty)
-        XCTAssertTrue(TypoCorrector.variants(of: text, triggers: []).isEmpty)
+        XCTAssertTrue(TypoCorrector.variants(of: text, triggers: [], isSuggest: true).isEmpty)
     }
 
     // MARK: - 母音の入れ替わり
@@ -281,7 +282,7 @@ final class TypoCorrectorTests: XCTestCase {
     private func transpositionReadings(of romaji: String) -> [String] {
         TypoCorrector.variants(
             of: compose(romaji), triggers: [], allowsTriggerlessVowelTransposition: true
-        ).map(\.reading)
+        ).filter { $0.edit.kind == .vowelTransposition }.map(\.reading)
     }
 
     /// 子音に続く2母音の入れ替わりが戻され、読みの末尾に近い箇所から並ぶことを検証する
@@ -306,9 +307,12 @@ final class TypoCorrectorTests: XCTestCase {
         XCTAssertTrue(
             TypoCorrector.variants(
                 of: readingInput("ぎあ"), triggers: [], allowsTriggerlessVowelTransposition: true
-            ).isEmpty)
+            ).filter { $0.edit.kind == .vowelTransposition }.isEmpty)
         XCTAssertEqual(
-            transpositionReadings(of: "kaikaikaikaikaikai").count, TypoCorrector.maxTriggerlessTranspositionSites)
+            TypoCorrector.variants(
+                of: compose("kaikaikaikaikaikai"), triggers: [], allowsTriggerlessVowelTransposition: true
+            ).filter { $0.edit.kind == .vowelTransposition }.count,
+            TypoCorrector.maxTriggerlessTranspositionSites)
         // トリガーのある読みでは、許可されていても母音の入れ替わりを試さない
         let triggered = compose("shipppaikudasia")
         let triggers = TypoCorrector.triggers(in: triggered.convertTarget)
@@ -526,6 +530,86 @@ final class TypoCorrectorTests: XCTestCase {
         XCTAssertEqual(sitesWithTrigger(isSuggest: true).count, 1)
     }
 
+    // MARK: - 読みベース訂正
+
+    /// 読みだけを見て生成した訂正案を返す
+    private func readingVariants(of reading: String, isSuggest: Bool) -> [TypoCorrector.Variant] {
+        let text = readingInput(reading)
+        return TypoCorrector.variants(
+            of: text, triggers: TypoCorrector.triggers(in: text.convertTarget), isSuggest: isSuggest)
+    }
+
+    /// 同一かな重複・余分な促音・数字の混入が、サジェストでも通常変換でも除去されることを検証する
+    ///
+    /// 入力キー列を前提にしないため、凍結された読み (カスタムテーブル相当) でも生成される
+    func testReadingDeletionRestoresDuplicatedKanaExtraSokuonAndStrayNonKana() {
+        let positives: [(reading: String, expected: String, kind: TypoCorrector.EditKind)] = [
+            ("ありががとう", "ありがとう", .duplicatedKana),
+            ("ありがっとう", "ありがとう", .extraSokuon),
+            ("など7", "など", .strayNonKana),
+            ("な7ど", "など", .strayNonKana),
+            ("しっぱいした", "しぱいした", .extraSokuon),
+        ]
+        for isSuggest in [true, false] {
+            for testCase in positives {
+                let found = readingVariants(of: testCase.reading, isSuggest: isSuggest)
+                XCTAssertTrue(
+                    found.contains { $0.reading == testCase.expected && $0.edit.kind == testCase.kind },
+                    "\(testCase.reading) suggest=\(isSuggest): \(found.map(\.reading))")
+            }
+        }
+        // 先頭の数字は意図した入力として除去しない
+        XCTAssertFalse(
+            readingVariants(of: "3つ", isSuggest: false).contains { $0.edit.kind == .strayNonKana })
+        XCTAssertTrue(readingVariants(of: "3つ", isSuggest: true).isEmpty)
+    }
+
+    /// 短い正しい読みでは、サジェストで読みベースの削除訂正が生成されないことを検証する
+    func testReadingDeletionSkipsShortValidReadingsInSuggest() {
+        for reading in ["ここ", "まま", "バナナ", "きって", "かんじ"] {
+            XCTAssertTrue(
+                readingVariants(of: reading, isSuggest: true).isEmpty,
+                "\(reading): \(readingVariants(of: reading, isSuggest: true).map(\.reading))")
+        }
+    }
+
+    /// 抜けた[ん]・[っ]・[ー]を補う訂正案が通常変換でだけ生成されることを検証する
+    func testReadingInsertionRestoresMissingNAndSokuonAndLongVowelOnlyWhenConverting() {
+        let positives: [(reading: String, expected: String, kind: TypoCorrector.EditKind)] = [
+            ("かじ", "かんじ", .missingNReading),
+            ("こにちは", "こんにちは", .missingNReading),
+            ("きて", "きって", .missingSokuon),
+            ("らめん", "らーめん", .missingLongVowel),
+        ]
+        for testCase in positives {
+            let converted = readingVariants(of: testCase.reading, isSuggest: false)
+            XCTAssertTrue(
+                converted.contains { $0.reading == testCase.expected && $0.edit.kind == testCase.kind },
+                "\(testCase.reading): \(converted.map(\.reading))")
+            let suggested = readingVariants(of: testCase.reading, isSuggest: true)
+            XCTAssertFalse(
+                suggested.contains {
+                    $0.edit.kind == .missingNReading || $0.edit.kind == .missingSokuon
+                        || $0.edit.kind == .missingLongVowel
+                },
+                "\(testCase.reading): \(suggested.map(\.reading))")
+        }
+        // 挿入訂正の案数は上限で抑える
+        XCTAssertEqual(
+            readingVariants(of: "わたしはがくせいです", isSuggest: false).count,
+            TypoCorrector.maxReadingInsertionVariants)
+    }
+
+    /// 直接入力の読みでは読みベース訂正が生成されないことを検証する
+    func testReadingBasedCorrectionSkipsDirectInput() {
+        var text = ComposingText()
+        text.insertAtCursorPosition("ありががとう", inputStyle: .direct)
+        XCTAssertTrue(
+            TypoCorrector.variants(of: text, triggers: [], isSuggest: true).isEmpty)
+        XCTAssertTrue(
+            TypoCorrector.variants(of: text, triggers: []).isEmpty)
+    }
+
     // MARK: - 表示条件
 
     /// 表示条件が編集数に応じたペナルティを減算して判定されることを検証する
@@ -550,6 +634,14 @@ final class TypoCorrectorTests: XCTestCase {
 
         XCTAssertEqual(TypoCorrector.penalty(editCount: 1, kind: .missingNBeforeNaRow), penalty)
         XCTAssertEqual(TypoCorrector.penalty(editCount: 1, kind: .smallKanaKey), penalty)
+        // 読みベース訂正は正しい読みでも案が生じるため、軽いペナルティは使わない
+        for kind in [
+            TypoCorrector.EditKind.duplicatedKana, .strayNonKana, .extraSokuon,
+            .missingSokuon, .missingNReading, .missingLongVowel,
+        ] {
+            XCTAssertEqual(TypoCorrector.penalty(editCount: 1, kind: kind), penalty)
+            XCTAssertEqual(TypoCorrector.penalty(editCount: 1, kind: kind, isSuggest: true), penalty)
+        }
     }
 
     /// 完全な訂正が提示される場合はトリガーが残る部分的な訂正が除かれることを検証する
