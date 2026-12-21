@@ -3,15 +3,16 @@ import KanaKanjiConverterModule
 
 @testable import hazkey_server
 
-/// 予測表示時の候補4段並び (補完的予測 → タイポ修正の補完的予測 → 通常変換 → タイポ修正) のテスト
+/// 予測表示時の候補並び (補完的予測 → タイポ修正の補完的予測 → 単漢字ブロック → 通常変換 → タイポ修正) のテスト
 ///
 /// numSuggestions は未フォーカスのサジェスト表示数、numCandidatesPerPage は
 /// 変換モード (候補リストへフォーカスした状態) の1ページ表示数を意味する
-/// 未フォーカスでは4段の優先順位のまま全体で numSuggestions 件までしか表示せず、
-/// 変換モードでは補完的予測を numCandidatesPerPage 件 (1ページ分) まで表示し、
+/// 未フォーカスでは単漢字ブロックを除く4段の優先順位のまま全体で numSuggestions 件までしか表示せず、
+/// 変換モードでは補完的予測と単漢字ブロックを numCandidatesPerPage 件 (1ページ分) まで表示し、
 /// 通常変換はページ数で切らず項目自体をフルに返して、タイポ修正候補はその後ろへ追加する
 /// numSuggestions は変換モードの予測段の上限には使わない
 /// 非補完的な予測候補は除去して通常変換 (mainResults) を優先する
+/// 単漢字ブロックは変換モードのみで、通常変換 (Henkan) の並びは変えない
 final class CandidateOrderingTests: HazkeyTestCase {
     private func makeCandidate(text: String, ruby: String) -> Candidate {
         Candidate(
@@ -266,5 +267,108 @@ final class CandidateOrderingTests: HazkeyTestCase {
         XCTAssertEqual(
             Set(result.candidates.map(\.text)).count, result.candidates.count,
             "duplicate candidate texts across tiers: \(result.candidates.map(\.text))")
+    }
+
+    func testSingleKanjiCandidatesKeepsOnlyExactReadingSingleKanji() {
+        // 読み長2に対して、漢字1文字かつ読み全体一致だけが単漢字ブロックの対象
+        let main = [
+            makeCandidate(text: "漢字", ruby: "カンジ"),
+            makeCandidate(text: "漢", ruby: "カン"),
+            makeCandidate(text: "カン", ruby: "カン"),
+            makeCandidate(text: "感", ruby: "カン"),
+            makeCandidate(text: "管", ruby: "カンイ"),
+            makeCandidate(text: "7", ruby: "カン"),
+            makeCandidate(text: "幹", ruby: "カン"),
+        ]
+        let kept = HazkeyServerState.singleKanjiCandidates(
+            in: main, readingLength: 2, limit: 10)
+        XCTAssertEqual(kept.map(\.text), ["漢", "感", "幹"])
+    }
+
+    func testSingleKanjiCandidatesRespectsLimitAndExcluding() {
+        // 先行段で出力済みの表記は除き、後続で補って上限まで埋める
+        let main = [
+            makeCandidate(text: "漢", ruby: "カン"),
+            makeCandidate(text: "感", ruby: "カン"),
+            makeCandidate(text: "幹", ruby: "カン"),
+            makeCandidate(text: "管", ruby: "カン"),
+            makeCandidate(text: "感", ruby: "カン"),
+        ]
+        let kept = HazkeyServerState.singleKanjiCandidates(
+            in: main, readingLength: 2, limit: 2, excluding: ["漢"])
+        XCTAssertEqual(kept.map(\.text), ["感", "幹"])
+    }
+
+    /// 変換モードでは単漢字ブロックが予測段の直後 (先頭から予測上限3件以内) に来ることを検証する
+    ///
+    /// かん は単漢字が多い読みで、辞書に漢・感・幹・管等が読み全体一致で含まれる前提
+    /// ブロックに出た表記は通常変換段に重複して残らない
+    func testSingleKanjiBlockFollowsPredictionWhenFocused() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.numSuggestions = 3
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "かん" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        let response = state.getCandidates(is_suggest: true, focused: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        let texts = result.candidates.map(\.text)
+        let singleKanjiIndices = texts.indices.filter {
+            HazkeyServerState.isSingleKanji(texts[$0])
+        }
+        XCTAssertFalse(
+            singleKanjiIndices.isEmpty,
+            "single kanji candidates missing: \(texts)")
+        // 予測段は最大3件のため、単漢字ブロックの先頭は先頭から3件以内に現れる
+        if let firstSingleKanji = singleKanjiIndices.first {
+            XCTAssertLessThanOrEqual(
+                firstSingleKanji, 3,
+                "single kanji block must follow the prediction tier: \(texts)")
+        }
+        // 予測段 (最大3件) と単漢字ブロック (1ページ分9件) の範囲に単漢字がまとまって現れる
+        let headSingleKanjiCount = texts.prefix(12).filter {
+            HazkeyServerState.isSingleKanji($0)
+        }.count
+        XCTAssertGreaterThanOrEqual(
+            headSingleKanjiCount, 5,
+            "single kanji block must be gathered after the prediction tier: \(texts)")
+        // ブロックに出た表記が通常変換段に重複して残らない
+        XCTAssertEqual(
+            Set(texts).count, texts.count,
+            "duplicate candidate texts across tiers: \(texts)")
+    }
+
+    /// 未フォーカスでは単漢字ブロックを入れず、全体で numSuggestions 件までになることを検証する
+    func testUnfocusedSuggestionHasNoSingleKanjiBlock() throws {
+        let state = HazkeyServerState()
+        state.serverConfig.currentProfile.zenzaiEnable = false
+        state.serverConfig.currentProfile.numSuggestions = 3
+        state.serverConfig.currentProfile.numCandidatesPerPage = 9
+        state.serverConfig.currentProfile.suggestionListMode =
+            .suggestionListShowPredictiveResults
+
+        XCTAssertEqual(state.createComposingTextInstanse().status, .success)
+        for character in "かん" {
+            XCTAssertEqual(state.inputChar(inputString: String(character)).status, .success)
+        }
+        let response = state.getCandidates(is_suggest: true)
+        XCTAssertEqual(response.status, .success)
+        guard case .candidates(let result)? = response.payload else {
+            XCTFail("Expected candidates response")
+            return
+        }
+        XCTAssertEqual(result.pageSize, 3)
+        XCTAssertLessThanOrEqual(
+            result.candidates.count, 3,
+            "unfocused suggestion must be capped without the single kanji block: \(result.candidates.map(\.text))")
     }
 }

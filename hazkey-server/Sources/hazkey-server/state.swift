@@ -2808,8 +2808,8 @@ class HazkeyServerState {
     /// - Parameters:
     ///   - is_suggest: サジェスト (入力中の候補) の場合はtrue、変換 ([Space]キー等) の場合はfalse
     ///   - focused: is_suggestがtrueの場合のみ意味を持つ。候補リストへフォーカスした変換モードならtrueで、
-    ///     補完的予測・タイポ修正の補完的予測・通常変換・タイポ修正の全段をフルに返す。未フォーカスならfalseで、
-    ///     4段の優先順位のまま numSuggestions 件までしか返さない
+    ///     補完的予測・タイポ修正の補完的予測・単漢字ブロック・通常変換・タイポ修正の全段をフルに返す。
+    ///     未フォーカスならfalseで、単漢字ブロックを除く4段の優先順位のまま numSuggestions 件までしか返さない
     ///   - appliesTypoTimeBudget: 主変換が時間予算 (TypoCorrector.typoTimeBudget) を超えた場合に誤字の訂正を省略し、訂正案の評価も時間予算で打ち切るか
     /// - Returns: クライアントへ返す候補結果と、同じ位置に並んだサーバ側の候補リスト
     /// - Note: 絵文字とかな数字の候補は変換の場合だけ注入して、サジェストやライブ変換には混ぜない
@@ -3135,6 +3135,32 @@ class HazkeyServerState {
         // 2段目 (タイポ修正の補完的予測) の挿入位置。タイポ評価は通常変換の後で行うため、
         // 1段目の末尾を記録しておき、後からここへ差し込む
         let predictionTierEndIndex = clientCandidates.count
+
+        // 変換モードでは、予測段の直後・通常変換の前に単漢字ブロックを置く
+        // 単漢字は mainResults の語候補層に埋もれ、予測が外れる場面ほど遠くなるためである
+        // スコアは候補の種類ごとに尺度が異なる (予測は補完長ペナルティ込み、語候補は単語コスト単体、
+        // Zenzai有効時は全文候補上位の値が順位の符号化に書き換わる) ため、スコア比較はせず
+        // mainResults 内の順位のまま抽出して決定的な位置へ置く
+        // 上限は1ページ分 (numCandidatesPerPage)。単漢字が多い読みでも通常変換を押し下げすぎない
+        // 未フォーカス表示 (numSuggestions 件) には入れず、通常変換 (Henkan) と予測オフ時も現状維持とする
+        // (通常変換では先頭候補とライブ変換の位置がそのまま操作感になるため、並びを変えない)
+        // ここで追加した表記は appendedTexts に入るため、後続の通常変換段からは重複として消える
+        // 2段目は predictionTierEndIndex へ後から差し込まれるため、単漢字ブロックより前に来る
+        if fullPrediction {
+            for candidate in Self.singleKanjiCandidates(
+                in: converted.mainResults,
+                readingLength: hiraganaPreeditLen,
+                limit: mainLimit,
+                excluding: appendedTexts)
+            {
+                appendCandidate(
+                    candidate,
+                    fullHiraganaPreedit: fullHiraganaPreedit,
+                    requestHiraganaPreeditLen: hiraganaPreeditLen,
+                    serverCandidates: &serverCandidates,
+                    clientCandidates: &clientCandidates)
+            }
+        }
 
         var hiddenLiveCandidate: Candidate? = nil
         for candidate in converted.mainResults {
@@ -3750,6 +3776,57 @@ class HazkeyServerState {
             predictionResults
                 .filter { $0.rubyCount > readingLength }
                 .prefix(max(0, limit)))
+    }
+
+    /// 通常変換候補から単漢字 (表記1文字の漢字かつ読み全体一致) だけを順位順に取り出す
+    ///
+    /// - Parameters:
+    ///   - mainResults: 変換エンジンが返した通常変換候補 (順位順)
+    ///   - readingLength: 入力済みの読みの長さ
+    ///   - limit: 取り出す最大件数 (単漢字ブロックの上限)
+    ///   - excluding: 先行段 (ユーザ辞書・予測段) で出力済みの表記。重なった分は後続で補い、上限まで埋める
+    /// - Returns: 表記が漢字1文字で `rubyCount == readingLength` の候補を先頭から最大 `limit` 件
+    /// - Note: かな・記号・英数字の1文字候補は含めない。スコアでは並べ替えず、mainResults の順位を保つ
+    static func singleKanjiCandidates(
+        in mainResults: [Candidate],
+        readingLength: Int,
+        limit: Int,
+        excluding: Set<String> = []
+    ) -> [Candidate] {
+        var seen = excluding
+        var result: [Candidate] = []
+        for candidate in mainResults {
+            if result.count >= max(0, limit) { break }
+            guard candidate.rubyCount == readingLength,
+                isSingleKanji(candidate.text),
+                !seen.contains(candidate.text)
+            else { continue }
+            seen.insert(candidate.text)
+            result.append(candidate)
+        }
+        return result
+    }
+
+    /// 表記が漢字1文字かどうかを返す
+    ///
+    /// CJK統合漢字 (拡張A・B以降と互換漢字を含む) と、々・〇 を漢字とする
+    ///
+    /// - Parameter text: 候補の表記
+    /// - Returns: 漢字1文字 (書記素1つ) の場合はtrue
+    static func isSingleKanji(_ text: String) -> Bool {
+        guard text.count == 1, let scalar = text.unicodeScalars.first,
+            text.unicodeScalars.count == 1
+        else { return false }
+        switch scalar.value {
+        case 0x3005, 0x3007,  // 々、〇
+            0x3400...0x4DBF,  // CJK統合漢字拡張A
+            0x4E00...0x9FFF,  // CJK統合漢字
+            0xF900...0xFAFF,  // CJK互換漢字
+            0x20000...0x2FA1F:  // CJK統合漢字拡張B以降・互換漢字補助
+            return true
+        default:
+            return false
+        }
     }
 
     /// 先行追加済みの候補から、表記と読み消費量の両方が全読み一致するliveTextIndexを探す
