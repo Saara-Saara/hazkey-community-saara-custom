@@ -26,15 +26,14 @@ sudo ninja install
 component XMLは、`${CMAKE_INSTALL_DATADIR}/ibus/component/ibus-hazkey-community.xml`に配置されます。  
 
 トランスポートはFcitx 5版と共通 (`hazkey-frontend-common/`) で、候補リフレッシュの間引きポリシーも共通です。  
-(`hazkey-frontend-common/candidate_refresh_coalescer.h - hazkey::frontend::CandidateRefreshCoalescer`、30[ms]の立ち上がりエッジ型デバウンス)  
+(`hazkey-frontend-common/candidate_refresh_coalescer.h - hazkey::frontend::CandidateRefreshCoalescer`、先頭は即時実行し、後続は最初の保留から30[ms]後に1回へまとめるスロットリング)  
 
-IBus版も連続キー入力時の表示専用リフレッシュを同じポリシーで間引き、タイマのみGLib (g_timeout_add) のアダプタで駆動します。  
+IBus版も連続キー入力時の表示専用リフレッシュを同じポリシーで間引き、タイマのみワーカースレッドの期限付きタスク (`hazkey::frontend::SerialTaskExecutor`) で駆動します。  
 
-> 立ち上がりエッジ型デバウンス (リーディングエッジ方式のデバウンス) とは  
-> デバウンスとは、短時間に連続して発生するイベントを1回にまとめる (間引く) 手法のことです。  
-> 元々は、チャタリングする物理スイッチの信号処理用語で、ソフトウェアではリサイズ・スクロール・キー入力時の連続リフレッシュ抑制等に使用されます。  
+> スロットリングとは、連続して発生するイベントの実行頻度を一定以下に抑える (間引く) 手法のことです。  
+> イベントが続いている間も一定間隔で実行するため、キーを長押ししている間も表示が更新され続けます。  
 >  
-> 連続キー入力中に候補表示の更新要求が連発しても、先頭の1件はすぐ反映し、30[ms]以内の後続要求は捨てることにより、  
+> 連続キー入力中に候補表示の更新要求が連発しても、先頭の1件はすぐ反映し、後続の要求は最新の内容で1回にまとめることにより、  
 > 入力応答性を落とさず描画負荷だけを抑えています。  
 
 ## IBusフロントエンドの既知の制約
@@ -65,7 +64,7 @@ IBus版も連続キー入力時の表示専用リフレッシュを同じポリ�
   サーバは単一スレッドでリクエストを直列処理するため、片方のZenzai推論中はもう片方の同期RPC応答が遅延し得ます。  
   (クライアントのread timeoutは最大10秒以内、機能的な破綻はありません)  
 - **Fcitx 5版の主要な入力操作は、IBus版も対応しています。**  
-  ライブ変換トグル、文節境界調整 (`[Shift] + [Left]` / `[Shift] + [Right]`)、予測候補受入、学習データの個別削除、Zenzaiトグル、  
+  ライブ変換トグル、文節境界調整 (`[Shift] + [Left]` / `[Shift] + [Right]`)、候補の固定 / 解除、学習データの個別削除、Zenzaiトグル、  
   `[F6]`〜`[F10]`と`[Ctrl] + [U]` / `[Ctrl] + [I]` / `[Ctrl] + [O]` / `[Ctrl] + [P]` / `[Ctrl] + [T]`の直接変換、  
   `[Ctrl] + [H]` / `[Ctrl] + [BackSpace]`での削除 (入力中と候補の選択中は`[BackSpace]`と同じ動作)、  
   `[Alt]` +数字での候補選択、生ひらがな+カーソル位置の補助表示 (FcitxのAuxUp / AuxDown) を含みます。  
