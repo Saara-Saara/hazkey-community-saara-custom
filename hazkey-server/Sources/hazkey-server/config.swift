@@ -189,6 +189,8 @@ class HazkeyServerConfig {
     ///
     /// バックエンドデバイスとモデルパスの両方が揃った場合に真になる
     var zenzaiAvailable: Bool
+    /// 現在のプロファイルでニューラル変換を使用できるかどうか
+    var isZenzaiUsable: Bool { zenzaiAvailable && currentProfile.zenzaiEnable }
     /// 有効なニューラル変換モデルのパスである
     ///
     /// モデルが見つからない場合はnilになる

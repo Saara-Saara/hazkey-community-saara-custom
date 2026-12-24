@@ -302,9 +302,9 @@ void HazkeyFrontend::activateConsumedUndoKeyIfPending(
     uint64_t undoCandidateSeq) {
     if (undoCandidateSeq != 0 && undoReleasePending_ &&
         pendingUndoSeq_ == undoCandidateSeq) {
-        undoKeyConsumed_ = true;
-        undoConsumedKeyval_ = undoPendingKeyval_;
-        undoConsumedKeycode_ = undoPendingKeycode_;
+        keyConsumed_ = true;
+        consumedKeyval_ = undoPendingKeyval_;
+        consumedKeycode_ = undoPendingKeycode_;
     }
 }
 
@@ -317,14 +317,24 @@ void HazkeyFrontend::clearPendingUndoCandidate(uint64_t undoCandidateSeq) {
     }
 }
 
+void HazkeyFrontend::consumePinKeyUntilRelease(guint keyval, guint keycode,
+                                               guint state) {
+    if ((specListFocused_ || specComposing_) &&
+        HazkeyState::hotkeyMatches(keyval, state, acceptPrediction_)) {
+        keyConsumed_ = true;
+        consumedKeyval_ = keyval;
+        consumedKeycode_ = keycode;
+    }
+}
+
 void HazkeyFrontend::clearConsumedUndoKey() {
     pendingUndoSeq_ = 0;
     undoReleasePending_ = false;
     undoPendingKeyval_ = 0;
     undoPendingKeycode_ = 0;
-    undoKeyConsumed_ = false;
-    undoConsumedKeyval_ = 0;
-    undoConsumedKeycode_ = 0;
+    keyConsumed_ = false;
+    consumedKeyval_ = 0;
+    consumedKeycode_ = 0;
 }
 
 uint64_t HazkeyFrontend::currentUndoBoundaryEpoch() const {
@@ -367,9 +377,9 @@ void HazkeyFrontend::dispatchHeldKeyEvent(guint keyval, guint keycode,
         return;
     }
     const bool isRelease = (state & IBUS_RELEASE_MASK) != 0;
-    if (undoKeyConsumed_ &&
-        isSameUndoKey(keyval, keycode, undoConsumedKeyval_,
-                      undoConsumedKeycode_)) {
+    if (keyConsumed_ &&
+        isSameUndoKey(keyval, keycode, consumedKeyval_,
+                      consumedKeycode_)) {
         if (isRelease) {
             clearConsumedUndoKey();
         }
@@ -404,6 +414,8 @@ void HazkeyFrontend::dispatchHeldKeyEvent(guint keyval, guint keycode,
                 })) {
             undoReleasePending_ = false;
         }
+    } else if (!isRelease) {
+        consumePinKeyUntilRelease(keyval, keycode, state);
     }
     enqueueKeyOp(keyval, keycode, state, /*consume=*/TRUE, gateCheck,
                  undoCandidateSeq, boundaryEpoch);
@@ -504,8 +516,11 @@ void HazkeyFrontend::enqueueKeyOp(
                         if (self->pendingOps_ > 0) {
                             --self->pendingOps_;
                         }
-                        if (undoApplied) {
-                            // 確定取消が成立したときだけ同一物理キーの待機中リピート・解放を破棄し抑止へ移す
+                        const bool pinApplied = !failed && contentIsCurrent &&
+                                                outcome.pinKeyHandled &&
+                                                undoCandidateSeq != 0;
+                        if (undoApplied || pinApplied) {
+                            // 確定取消か候補の固定・解除を処理したときだけ同一物理キーの待機中リピート・解放を破棄し抑止へ移す
                             self->gate_.discardUndoRepeats(undoCandidateSeq);
                             self->activateConsumedUndoKeyIfPending(
                                 undoCandidateSeq);
@@ -1063,7 +1078,8 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
     }
 
     if (in.composing) {
-        if (HazkeyState::isAltDigitKey(keyval, state) ||
+        if (HazkeyState::hotkeyMatches(keyval, state, in.acceptPrediction) ||
+            HazkeyState::isAltDigitKey(keyval, state) ||
             HazkeyState::isDirectConversionShortcut(keyval, state) ||
             HazkeyState::isCtrlBackSpaceAlias(keyval, state) ||
             HazkeyState::hotkeyMatches(keyval, state, in.kanaCycle)) {
@@ -1138,9 +1154,9 @@ gboolean HazkeyFrontend::processKeyEvent(guint keyval, guint keycode,
         return FALSE;
     }
     const bool isRelease = (state & IBUS_RELEASE_MASK) != 0;
-    if (undoKeyConsumed_ &&
-        isSameUndoKey(keyval, keycode, undoConsumedKeyval_,
-                      undoConsumedKeycode_)) {
+    if (keyConsumed_ &&
+        isSameUndoKey(keyval, keycode, consumedKeyval_,
+                      consumedKeycode_)) {
         if (isRelease) {
             clearConsumedUndoKey();
         }
@@ -1251,6 +1267,8 @@ gboolean HazkeyFrontend::processKeyEvent(guint keyval, guint keycode,
         // 押下の処理が終わる前に解放が来るとバリアに入るため、フレームワーク転送した押下も記録する
         forwardedPressKeyvals_.insert(keyval);
         clearPendingUndoCandidate(undoCandidateSeq);
+    } else {
+        consumePinKeyUntilRelease(keyval, keycode, state);
     }
     enqueueKeyOp(keyval, keycode, state, consume,
                  consume && gateCheck,

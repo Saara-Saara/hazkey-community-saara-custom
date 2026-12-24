@@ -323,12 +323,23 @@
                   </size>
                  </property>
                  <property name="text">
-                  <string>Accept prediction hotkey</string>
+                  <string>Pin / unpin candidate hotkey</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Pins the selected candidate, or the displayed conversion result if none is selected.
+Press again without selecting a candidate to unpin it.
+Only works while neural conversion is enabled.</string>
                  </property>
                 </widget>
                </item>
                <item row="7" column="1">
-                <widget class="QKeySequenceEdit" name="acceptPredictionHotkey"/>
+                <widget class="QKeySequenceEdit" name="acceptPredictionHotkey">
+                 <property name="toolTip">
+                  <string>Pins the selected candidate, or the displayed conversion result if none is selected.
+Press again without selecting a candidate to unpin it.
+Only works while neural conversion is enabled.</string>
+                 </property>
+                </widget>
                </item>
                <item row="8" column="0">
                 <widget class="QLabel" name="kanaCycleHotkeyLabel">
