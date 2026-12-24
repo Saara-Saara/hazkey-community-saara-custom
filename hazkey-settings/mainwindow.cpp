@@ -500,7 +500,10 @@ void MainWindow::connectSignals() {
     connect(ui_->useRichCandidates, &QCheckBox::toggled, this,
             [this](bool) { recomputeDirtyState(); });
     connect(ui_->enableZenzai, &QCheckBox::toggled, this,
-            [this](bool) { recomputeDirtyState(); });
+            [this](bool) {
+                updateAcceptPredictionHotkeyUi();
+                recomputeDirtyState();
+            });
     connect(ui_->zenzaiContextualConversion, &QCheckBox::toggled, this,
             [this](bool) {
                 updateRightContextUi();
@@ -803,6 +806,7 @@ void MainWindow::updateZenzaiAvailabilityUi() {
     }
 
     updateGpuKeepaliveUi();
+    updateAcceptPredictionHotkeyUi();
 }
 
 void MainWindow::updateConditioningUi() {
@@ -926,6 +930,21 @@ void MainWindow::updateGpuKeepaliveUi() {
     ui_->zenzaiGpuKeepaliveLabel->setEnabled(keepaliveUsable);
     ui_->zenzaiGpuKeepaliveSeconds->setEnabled(secondsUsable);
     ui_->zenzaiGpuKeepaliveSecondsLabel->setEnabled(secondsUsable);
+}
+
+void MainWindow::updateAcceptPredictionHotkeyUi() {
+    // 候補の固定 / 解除はニューラル変換が有効な時のみ働く
+    // 無効表示でもキーの値は保持し、保存や未保存変更の判定には影響させない
+    const bool available = ui_->enableZenzai->isEnabled() && ui_->enableZenzai->isChecked();
+    ui_->acceptPredictionHotkey->setEnabled(available);
+    ui_->acceptPredictionHotkeyLabel->setEnabled(available);
+    const QString tip = available
+                            ? tr("Pins the selected candidate, or the displayed conversion result if none is selected.\n"
+                                 "Press again without selecting a candidate to unpin it.\n"
+                                 "Only works while neural conversion is enabled.")
+                            : tr("Unavailable because neural conversion is disabled.");
+    ui_->acceptPredictionHotkey->setToolTip(tip);
+    ui_->acceptPredictionHotkeyLabel->setToolTip(tip);
 }
 
 bool MainWindow::loadCurrentConfig(bool fetchConfig) {
@@ -1145,7 +1164,7 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     }
 
     {
-        // 予測候補確定ホットキー
+        // 候補の固定 / 解除ホットキー
         // 空の場合はクライアント内蔵の既定値を使用する
         const std::string storedAcceptHotkey = currentProfile_->accept_prediction_hotkey();
         const QString fcitxAcceptStr = QString::fromStdString(storedAcceptHotkey.empty() ? "F5" : storedAcceptHotkey);
@@ -1262,6 +1281,7 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     syncAdvancedToBasic();
 
     updateGpuKeepaliveUi();
+    updateAcceptPredictionHotkeyUi();
 
     setConfigLoading(false);
 

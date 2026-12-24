@@ -518,7 +518,7 @@ nonisolated struct Hazkey_Config_Profile: @unchecked Sendable {
   /// Clears the value of `deleteLearningHotkey`. Subsequent reads from it will return its default value.
   mutating func clearDeleteLearningHotkey() {_uniqueStorage()._deleteLearningHotkey = nil}
 
-  /// 予測候補を先頭部分の表記として固定するホットキー (既定は[F5]キー)
+  /// 候補を先頭部分の表記として固定・解除するホットキー (既定は[F5]キー)
   var acceptPredictionHotkey: String {
     get {_storage._acceptPredictionHotkey ?? String()}
     set {_uniqueStorage()._acceptPredictionHotkey = newValue}

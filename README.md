@@ -24,7 +24,7 @@ Qwen3ベースの**Jinen v2**モデルおよびRWKV-7ベースの**Nagamochi**�
 
 Fcitx 5フロントエンド (fcitx5-hazkey-community) およびIBusフロントエンド (ibus-hazkey-community) を同梱します。  
 
-本リポジトリは、[7ka-Hiira/hazkey](https://github.com/7ka-Hiira/hazkey)をベースにしたものであり、現在のバージョンは**v0.2.51**です。  
+本リポジトリは、[7ka-Hiira/hazkey](https://github.com/7ka-Hiira/hazkey)をベースにしたものであり、現在のバージョンは**v0.2.53**です。  
 
 > [!NOTE]  
 > **上流版 (Hazkey公式) の情報**  
@@ -36,6 +36,20 @@ Fcitx 5フロントエンド (fcitx5-hazkey-community) およびIBusフロント
 > [!IMPORTANT]  
 > **ソフトウェア設計書**  
 > 
+> - [機能概要書](./specifications/Functional_Overview/):  
+>   - [日本語入力・変換](./specifications/Functional_Overview/%5B機能概要書%5D日本語入力・変換.xlsx):  
+>     - 機能概要  
+>     - 画面遷移  
+>     - DFD  
+>   - [設定](./specifications/Functional_Overview/%5B機能概要書%5D設定.xlsx):  
+>     - 機能概要  
+>     - 画面遷移  
+>     - DFD  
+>     - 設定画面のレイアウト・画面処理記述・項目一覧  
+>   - [導入・運用](./specifications/Functional_Overview/%5B機能概要書%5D導入・運用.xlsx):  
+>     - 機能概要  
+>     - 画面遷移  
+>     - DFD  
 > - [通信I/F定義書](./specifications/Communication_Interface/%5B通信IF定義書%5DHazkey_Community.xlsx):  
 >   - IPC (Unixドメインソケット) の接続仕様  
 >   - 要求/応答電文・シーケンス  
@@ -61,14 +75,6 @@ Fcitx 5フロントエンド (fcitx5-hazkey-community) およびIBusフロント
 >   - 推論ランタイム (llama.cppカスタマイズ版) によるニューラル推論  
 >   - 候補の確定  
 >   - 学習までの処理の流れ  
-> - [機能概要書](./specifications/xxx/%5B機能概要書%5DHazkey_Community.xlsx):  
->   作成中...  
->   - 機能概要  
->   - 画面遷移  
->   - データフローダイアグラム (DFD)  
->   - モックアップ  
->   - 画面処理定義  
->   - 項目一覧  
 
 <br>
 
@@ -105,7 +111,7 @@ Hazkey Communityで追加された独自の機能・改善の概要です。
 | **文節境界調整** | `[Shift] + [Left]` / `[Shift] + [Right]` | - | 変換中に文節の境界を調整 |
 | **入力中のカーソル移動** | `[Left]` / `[Right]` | - | ライブ変換中は変換表示を一時停止して、読み (ひらがな) の任意の位置で挿入・削除<br>末尾へ戻ると、変換表示に復帰 |
 | **ライブ変換トグル** | `[Ctrl] + [Shift] + [L]` | - | ライブ変換のON / OFFを即座に切替 |
-| **予測候補の先頭表記固定** | `[F5]` | - | サジェスト候補で押下すると、その表記を固定して続きを入力 |
+| **候補の固定 / 解除** | `[F5]` | - | 表示中の変換結果または選択中の候補を、先頭に固定して続きを入力<br>固定中に候補を選択せずに押下すると解除<br>ニューラル変換が有効な時のみ使用可能<br><br>(詳細は、[docs/features.md](./docs/features.md#候補の固定--解除)を参照) |
 | **カナ種切替** | `[無変換]` | - | 入力中の文字列全体を、全角カタカナ→半角カタカナ→ひらがなの順に切替 |
 | **確定取消** | `[Ctrl] + [Alt] + [U]` | - | `[Enter]`または候補選択による直前の全確定1回分を取り消し、学習せずに確定前の入力状態へ復元<br>(Fcitx 5・IBus対応、周辺テキストの取得・削除および照合が成立するアプリケーションのみ)<br>ターミナルやChromium系ブラウザ (Edge・Vivaldi等) では使用できません<br><br>(詳細は、[docs/features.md](./docs/features.md#確定取消)を参照) |
 | **誤字の訂正候補** | - | `OFF` | 打ち間違いを訂正した読みの変換候補を提示 |
@@ -492,19 +498,29 @@ RPM / DEBパッケージで`/usr`にインストールした場合は、通常�
 
 ## ベンチマーク
 
-ソースツリーの`hazkey-server/benchmark/zenzai_benchmark.py`で、ニューラル変換の速度を自分の環境で計測できます。  
+ソースツリーの`hazkey-server/benchmark/neural_benchmark.py`で、ニューラル変換の速度を自分の環境で計測できます。  
 稼働中のサーバ・設定・学習データには触れません。  
+
+<br>
 
 | サブコマンド | 計測する内容 |
 |:---|:---|
 | `latency` | 候補生成1回あたりの平均所要時間とニューラル推論が占める割合 |
 | `long-reading` | 長い読み (30〜75文字) を一括入力した後の変換1回の所要時間 |
 | `cpu-decode` | CPUの命令セット (SSE4.2・AVX・AVX2・AVX-512) ごとの1回の復号の時間 |
-| `report` | インストール済みのパッケージで環境情報と`latency`を計測し、<br>GitHub issueへ添付可能なMarkdownを出力する。(開発へのフィードバック用) |
+| `report` | インストール済みのパッケージで環境情報と`latency`を計測して、<br>GitHub issueへ添付可能なMarkdownを出力する。<br>(開発へのフィードバック用) |
+
+<br>
 
 - `latency`と`long-reading`は、CPUと利用できるVulkanのデバイス (GPU / iGPU) ごとに計測します。  
-  Pythonのprotobufパッケージと`protoc`コマンドが必要です。(インストール方法は下記を参照)  
+  Pythonのprotobufパッケージと`protoc`コマンドが必要です。  
+  (インストール方法は、下記を参照)  
 - `cpu-decode`は、先にビルドした`hazkey-decode-bench`を使用します。  
+- 変換の遅れ (通信・本体・変換エンジン・llama.cpp・待機等の層ごとの切り分けを含む) や異常終了の原因を調べる場合は、  
+  `hazkey-server/benchmark/neural_diagnose.py`を使用します。  
+  (詳細は、[トラブルシューティング](./docs/troubleshooting.md#変換の遅れや異常終了の原因を調べる)を参照)  
+
+<br>
 
 Pythonのprotobufパッケージと`protoc`コマンドは、以下のコマンドでインストールします。  
 
@@ -529,11 +545,18 @@ sudo apt install protobuf-compiler python3-protobuf
 計測は以下のコマンドで実行します。  
 
 ```sh
-python3 hazkey-server/benchmark/zenzai_benchmark.py latency --build-dir build
-python3 hazkey-server/benchmark/zenzai_benchmark.py long-reading --build-dir build
+# パッケージ (/usr) へインストールした場合 (/usr/localの場合は--prefix /usr/local)
+python3 hazkey-server/benchmark/neural_benchmark.py latency --prefix /usr
+python3 hazkey-server/benchmark/neural_benchmark.py long-reading --prefix /usr
+
+# /opt等へインストールした場合 (CMAKE_INSTALL_PREFIXに指定した値)
+python3 hazkey-server/benchmark/neural_benchmark.py latency --prefix /opt/hazkey-community
+
+# ビルドツリーのサーバを使用する場合
+python3 hazkey-server/benchmark/neural_benchmark.py latency --build-dir build
 
 ninja -C build hazkey-decode-bench
-python3 hazkey-server/benchmark/zenzai_benchmark.py cpu-decode --bench build/bin/hazkey-decode-bench
+python3 hazkey-server/benchmark/neural_benchmark.py cpu-decode --bench build/bin/hazkey-decode-bench
 ```
 
 インストール済みのパッケージで計測し、結果を開発者へ送信する場合は、`report`を使用します。  
@@ -554,7 +577,7 @@ python3 hazkey-server/benchmark/zenzai_benchmark.py cpu-decode --bench build/bin
 | [7ka-Hiira/hazkey](https://github.com/7ka-Hiira/hazkey) | 本プロジェクトの上流<br>ドキュメント: [https://hazkey.hiira.dev/docs](https://hazkey.hiira.dev/docs) |
 | [azooKey/AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) | 変換エンジン (本プロジェクトは、フォークのhazkeyブランチを使用) |
 | [ensan-hcl/azooKey](https://github.com/ensan-hcl/azooKey) | 動詞活用エンジンの移植元 |
-| [Miwa-Keita/zenz-v3.2-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf) / [zenz-v3.2-xsmall-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf) / [zenz-v3.1-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf) | ニューラル変換モデル (GGUF、zenz系) |
+| [Miwa-Keita/zenz-v3.2-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf) / [zenz-v3.2-xsmall-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf) / [zenz-v3.1-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf) / [zenz-v3.5-xsmall-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf) | ニューラル変換モデル (GGUF、zenz系) |
 | [togatogah/jinen-v2-small.gguf](https://huggingface.co/togatogah/jinen-v2-small.gguf) / [jinen-v2-xsmall.gguf](https://huggingface.co/togatogah/jinen-v2-xsmall.gguf) | ニューラル変換モデル (GGUF、Qwen3ベース、CC-BY-SA-4.0) |
 | [Miwa-Keita/nagamochi-v1-stage1-gguf](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage1-gguf) / [nagamochi-v1-stage2-gguf](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2-gguf) | ニューラル変換モデル (GGUF、RWKV-7ベース、Apache-2.0。トークナイザはCC-BY-SA-4.0) |
 | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | Zenzaiの推論バックエンド |
