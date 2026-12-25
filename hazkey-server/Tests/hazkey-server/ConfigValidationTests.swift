@@ -587,6 +587,19 @@ final class ConfigValidationTests: XCTestCase {
                 { $0.clearRawHalfwidthHotkey() },
                 { XCTAssertEqual($0.rawHalfwidthHotkey, "F10") }
             ),
+            (
+                "missing unpinCandidateHotkey",
+                { $0.clearUnpinCandidateHotkey() },
+                { XCTAssertEqual($0.unpinCandidateHotkey, "Shift+F5") }
+            ),
+            (
+                "empty unpinCandidateHotkey",
+                { $0.unpinCandidateHotkey = "" },
+                {
+                    XCTAssertTrue($0.hasUnpinCandidateHotkey)
+                    XCTAssertEqual($0.unpinCandidateHotkey, "")
+                }
+            ),
         ]
         for row in rows {
             var profile = HazkeyServerConfig.genDefaultConfig()

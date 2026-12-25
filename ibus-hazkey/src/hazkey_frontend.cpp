@@ -185,6 +185,7 @@ HazkeyFrontend::HazkeyFrontend(IBusEngine* engine)
     liveConvert_ = HazkeyState::parseHotkey("", "Control+Shift+L");
     zenzaiToggle_ = HazkeyState::parseHotkey("", "Control+Alt+Z");
     acceptPrediction_ = HazkeyState::parseHotkey("", "F5");
+    unpinCandidate_ = HazkeyState::parseHotkey("", "Shift+F5");
     deleteLearning_ = HazkeyState::parseHotkey("", "Control+D");
     kanaCycle_ = HazkeyState::parseHotkey("", "Muhenkan");
     undoCommit_ = HazkeyState::parseHotkey("", "Control+Alt+U");
@@ -320,7 +321,8 @@ void HazkeyFrontend::clearPendingUndoCandidate(uint64_t undoCandidateSeq) {
 void HazkeyFrontend::consumePinKeyUntilRelease(guint keyval, guint keycode,
                                                guint state) {
     if ((specListFocused_ || specComposing_) &&
-        HazkeyState::hotkeyMatches(keyval, state, acceptPrediction_)) {
+        (HazkeyState::hotkeyMatches(keyval, state, acceptPrediction_) ||
+         HazkeyState::hotkeyMatches(keyval, state, unpinCandidate_))) {
         keyConsumed_ = true;
         consumedKeyval_ = keyval;
         consumedKeycode_ = keycode;
@@ -986,6 +988,7 @@ void HazkeyFrontend::applyIngress(
     liveConvert_ = snapshot.liveConvert;
     zenzaiToggle_ = snapshot.zenzaiToggle;
     acceptPrediction_ = snapshot.acceptPrediction;
+    unpinCandidate_ = snapshot.unpinCandidate;
     deleteLearning_ = snapshot.deleteLearning;
     kanaCycle_ = snapshot.kanaCycle;
     undoCommit_ = snapshot.undoCommit;
@@ -1001,6 +1004,7 @@ void HazkeyFrontend::clearIngressAfterWorkerFailure() {
     liveConvert_ = HazkeyState::parseHotkey("", "Control+Shift+L");
     zenzaiToggle_ = HazkeyState::parseHotkey("", "Control+Alt+Z");
     acceptPrediction_ = HazkeyState::parseHotkey("", "F5");
+    unpinCandidate_ = HazkeyState::parseHotkey("", "Shift+F5");
     deleteLearning_ = HazkeyState::parseHotkey("", "Control+D");
     kanaCycle_ = HazkeyState::parseHotkey("", "Muhenkan");
     undoCommit_ = HazkeyState::parseHotkey("", "Control+Alt+U");
@@ -1035,6 +1039,7 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
 
     if (in.listFocused) {
         if (HazkeyState::hotkeyMatches(keyval, state, in.acceptPrediction) ||
+            HazkeyState::hotkeyMatches(keyval, state, in.unpinCandidate) ||
             HazkeyState::hotkeyMatches(keyval, state, in.deleteLearning) ||
             HazkeyState::hotkeyMatches(keyval, state, in.kanaCycle)) {
             return TRUE;
@@ -1079,6 +1084,7 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
 
     if (in.composing) {
         if (HazkeyState::hotkeyMatches(keyval, state, in.acceptPrediction) ||
+            HazkeyState::hotkeyMatches(keyval, state, in.unpinCandidate) ||
             HazkeyState::isAltDigitKey(keyval, state) ||
             HazkeyState::isDirectConversionShortcut(keyval, state) ||
             HazkeyState::isCtrlBackSpaceAlias(keyval, state) ||
@@ -1257,6 +1263,7 @@ gboolean HazkeyFrontend::processKeyEvent(guint keyval, guint keycode,
     in.liveConvert = liveConvert_;
     in.zenzaiToggle = zenzaiToggle_;
     in.acceptPrediction = acceptPrediction_;
+    in.unpinCandidate = unpinCandidate_;
     in.deleteLearning = deleteLearning_;
     in.kanaCycle = kanaCycle_;
     in.undoCommit = undoCommit_;

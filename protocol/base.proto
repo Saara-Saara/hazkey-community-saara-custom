@@ -43,7 +43,7 @@ message RequestEnvelope {
         hazkey.config.DeleteLearningEntries delete_learning_entries = 106;                  // 指定した入力履歴を削除する
         hazkey.commands.CommitComposition commit_composition = 18;                          // 組成を確定する (全確定時は取消用のスナップショットを保持する)
         hazkey.commands.UndoLastCommit undo_last_commit = 19;                               // 直前の全確定を取り消して確定前の入力状態へ戻す
-        hazkey.commands.UnpinCandidate unpin_candidate = 20;                                // 先頭に固定した表記を解除する
+        hazkey.commands.UnpinCandidate unpin_candidate = 20;                                // 先頭に固定した表記を1段解除する
     }
 }
 

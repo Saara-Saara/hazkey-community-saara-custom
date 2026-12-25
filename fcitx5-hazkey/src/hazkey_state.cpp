@@ -407,14 +407,8 @@ void HazkeyState::preeditKeyEvent(
     // [Ctrl] + [H]は[BackSpace]として扱い、下のswitchの[BackSpace]の処理をそのまま使う
     auto keysym = isCtrlHBackspace(key) ? FcitxKey_BackSpace : key.sym();
 
-    // 候補を選択していない時の固定ホットキーは、固定中なら解除し、固定が無ければ表示中のライブ変換の結果を固定する
+    // 候補を選択していない時の固定ホットキーは、表示中のライブ変換の結果を固定し、固定中なら後ろへ延ばす
     if (key.check(acceptPredictionHotkey_)) {
-        if (!pinnedText().empty()) {
-            cancelPendingRefresh();
-            engine_->server().unpinCandidate();
-            showPreeditCandidateList();
-            return consumeKeyUntilRelease(event);
-        }
         flushPendingRefresh();
         handlePinCandidate(event, livePreeditIndex_);
         if (!pinNotice_.empty()) {
@@ -424,6 +418,13 @@ void HazkeyState::preeditKeyEvent(
                                      _("[Press Tab to Select]"))
                                : std::nullopt);
         }
+        return;
+    }
+
+    // 固定の解除キーは、固定キーの直後でカナ種切替より先に判定する
+    if (unpinCandidateHotkey_.isValid() &&
+        key.check(unpinCandidateHotkey_)) {
+        handleUnpinCandidate(event);
         return;
     }
 
@@ -722,7 +723,14 @@ void HazkeyState::candidateKeyEvent(
         return handlePinCandidate(event, candidateList->globalCursorIndex());
     }
 
-    // カナ種切替は、学習データ削除キーと候補の固定キーの後に判定する
+    // 固定の解除キーは、固定キーの直後でカナ種切替より先に判定する
+    if (unpinCandidateHotkey_.isValid() &&
+        key.check(unpinCandidateHotkey_)) {
+        handleUnpinCandidate(event);
+        return;
+    }
+
+    // カナ種切替は、学習データ削除キーと候補の固定・解除キーの後に判定する
     if (kanaCycleHotkey_.isValid() && key.check(kanaCycleHotkey_)) {
         directCharactorConversion(ConversionMode::KanaCycle);
         return event.filterAndAccept();
@@ -894,6 +902,24 @@ void HazkeyState::handlePinCandidate(KeyEvent& event, int candidateIndex) {
     }
 }
 
+/** @brief 最後に固定した表記を解除する */
+void HazkeyState::handleUnpinCandidate(KeyEvent& event) {
+    // 押し続けた時に、続けて解除しないようにする
+    consumeKeyUntilRelease(event);
+    if (pinnedText().empty()) {
+        return;
+    }
+    cancelPendingRefresh();
+    engine_->server().unpinCandidate();
+    if (isClauseBoundaryAdjusting_) {
+        // 区切りの位置にあるカーソルを末尾へ戻す
+        engine_->server().moveCursor(1024);
+        isClauseBoundaryAdjusting_ = false;
+    }
+    // 候補の選択を外して、入力中の表示へ戻す (カーソルが途中なら一時停止表示を保つ)
+    showPreeditCandidateList();
+}
+
 /** @brief 先頭に固定している表記を返す */
 std::string HazkeyState::pinnedText() const {
     if (preedit_.text().empty()) {
@@ -1001,6 +1027,10 @@ void HazkeyState::loadServerProfile() {
     rawHalfwidthHotkey_ = profile.has_raw_halfwidth_hotkey()
                               ? Key(profile.raw_halfwidth_hotkey())
                               : Key("F10");
+    // 固定の解除キーも、欠落時は既定値を使い、空文字列の場合は無効にする
+    unpinCandidateHotkey_ = profile.has_unpin_candidate_hotkey()
+                                ? Key(profile.unpin_candidate_hotkey())
+                                : Key("Shift+F5");
     candidateDigitSelectAndCommit_ = true;
     if (profile.has_candidate_digit_key_action()) {
         switch (profile.candidate_digit_key_action()) {

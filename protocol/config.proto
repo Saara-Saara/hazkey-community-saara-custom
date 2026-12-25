@@ -206,7 +206,7 @@ message Profile {
     // - Note: デフォルトは[Ctrl] + [D]キー
     optional string delete_learning_hotkey = 124;
 
-    optional string accept_prediction_hotkey = 125;             // 候補を先頭部分の表記として固定・解除するホットキー (デフォルトは[F5]キー)
+    optional string accept_prediction_hotkey = 125;             // 候補を先頭部分の表記として固定するホットキー (デフォルトは[F5]キー)
     optional string zenzai_toggle_hotkey = 126;                 // ニューラル変換を切り替えるホットキー (デフォルトは[Control] + [Alt] + [Z]キー)
 
     // 住所辞書 (日本全国の難読地名) を変換候補に使用する
@@ -277,36 +277,45 @@ message Profile {
     // - Note: GPUがスリープするまでの時間 (例: Radeon RX 550では5秒) より短くする
     optional int32 zenzai_gpu_keepalive_seconds = 139;
 
+    // 先頭に固定した表記を、最後に固定した分から1段ずつ解除するホットキー
+    //
+    // - Note: フィールドが無い場合は[Shift] + [F5]キー (Shift+F5)、空文字列の場合は無効
+    // - Note: 番号140は別の機能で使用する予定のため、使用しない
+    optional string unpin_candidate_hotkey = 141;
+
+    // フォーク独自フィールドは上流の14x番台と衝突しないよう1001番台を使う
+    // (旧140〜145から移行。保存済み設定はフィールド名ベースのJSONのため互換)
+    //
     // 予測候補を[Ctrl] + 指定キーで直接選択して確定するためのキー列
     //
     // - Note: 先頭の文字から順に予測候補の1番、2番…へ割り当てる (例: "JKL;M,./" なら[Ctrl] + [J]が1番)
     // - Note: ASCII文字のみ。大文字・小文字は区別しない。フィールドが無い場合と空文字列の場合は無効
-    optional string prediction_select_keys = 140;
+    optional string prediction_select_keys = 1001;
 
     // 組成全体をひらがなへ直接変換するホットキー
     //
     // - Note: フィールドが無い場合は[F6]キー、空文字列の場合は無効
-    optional string hiragana_hotkey = 141;
+    optional string hiragana_hotkey = 1002;
 
     // 組成全体を全角カタカナへ直接変換するホットキー
     //
     // - Note: フィールドが無い場合は[F7]キー、空文字列の場合は無効
-    optional string katakana_fullwidth_hotkey = 142;
+    optional string katakana_fullwidth_hotkey = 1003;
 
     // 組成全体を半角カタカナへ直接変換するホットキー
     //
     // - Note: フィールドが無い場合は[F8]キー、空文字列の場合は無効
-    optional string katakana_halfwidth_hotkey = 143;
+    optional string katakana_halfwidth_hotkey = 1004;
 
     // 組成全体を全角英数字へ直接変換するホットキー
     //
     // - Note: フィールドが無い場合は[F9]キー、空文字列の場合は無効
-    optional string raw_fullwidth_hotkey = 144;
+    optional string raw_fullwidth_hotkey = 1005;
 
     // 組成全体を半角英数字へ直接変換するホットキー
     //
     // - Note: フィールドが無い場合は[F10]キー、空文字列の場合は無効
-    optional string raw_halfwidth_hotkey = 145;
+    optional string raw_halfwidth_hotkey = 1006;
 }
 
 // リクエスト用メッセージ

@@ -314,7 +314,7 @@ nonisolated struct Hazkey_RequestEnvelope: Sendable {
     set {payload = .undoLastCommit(newValue)}
   }
 
-  /// 先頭に固定した表記を解除する
+  /// 先頭に固定した表記を1段解除する
   var unpinCandidate: Hazkey_Commands_UnpinCandidate {
     get {
       if case .unpinCandidate(let v)? = payload {return v}
@@ -379,7 +379,7 @@ nonisolated struct Hazkey_RequestEnvelope: Sendable {
     case commitComposition(Hazkey_Commands_CommitComposition)
     /// 直前の全確定を取り消して確定前の入力状態へ戻す
     case undoLastCommit(Hazkey_Commands_UndoLastCommit)
-    /// 先頭に固定した表記を解除する
+    /// 先頭に固定した表記を1段解除する
     case unpinCandidate(Hazkey_Commands_UnpinCandidate)
 
   }

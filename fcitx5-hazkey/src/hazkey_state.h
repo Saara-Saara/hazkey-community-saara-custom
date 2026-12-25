@@ -152,6 +152,11 @@ class HazkeyState : public InputContextProperty {
      *  @note 固定できない候補では、一覧と選択を保って理由を補助表示に出す
      */
     void handlePinCandidate(KeyEvent& event, int candidateIndex);
+    /** @brief 最後に固定した表記を解除する
+     *  @param event 解除を起こしたキーイベント
+     *  @note 候補の選択中と文節境界の調整中は入力中の表示へ戻し、固定が無い場合は表示と選択を保つ
+     */
+    void handleUnpinCandidate(KeyEvent& event);
     /** @brief 先頭に固定している表記を返す
      *  @return 組成が無い場合や固定が無い場合は空文字列
      */
@@ -378,7 +383,8 @@ class HazkeyState : public InputContextProperty {
     // プロファイル・ホットキー状態
     fcitx::Key liveConvertHotkey_{"Control+Shift+L"};  ///< [Ctrl] + [Shift] + [L]ライブ変換切替ホットキー
     fcitx::Key zenzaiToggleHotkey_{"Control+Alt+Z"};   ///< [Ctrl] + [Alt] + [Z]ニューラル変換切替ホットキー
-    fcitx::Key acceptPredictionHotkey_{"F5"};          ///< [F5]候補の固定・解除ホットキー
+    fcitx::Key acceptPredictionHotkey_{"F5"};          ///< [F5]候補の固定ホットキー
+    fcitx::Key unpinCandidateHotkey_{"Shift+F5"};      ///< [Shift] + [F5]候補の固定の解除ホットキー (無効なキーは無効化を表す)
     fcitx::Key deleteLearningHotkey_{"Control+D"};     ///< [Ctrl] + [D]学習データ削除ホットキー
     fcitx::Key kanaCycleHotkey_{"Muhenkan"};           ///< [無変換]カナ種切替ホットキー (無効なキーは無効化を表す)
     fcitx::Key undoCommitHotkey_{"Control+Alt+U"};     ///< [Ctrl] + [Alt] + [U]確定取消ホットキー (無効なキーは無効化を表す)

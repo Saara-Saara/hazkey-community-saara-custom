@@ -579,7 +579,8 @@ class HazkeyState : public std::enable_shared_from_this<HazkeyState> {
         bool surroundingGate = false;   ///< 右文脈または確定取消の照合で周辺テキストを待つか
         HotkeySpec liveConvert{};       ///< ライブ変換トグルホットキー
         HotkeySpec zenzaiToggle{};      ///< Zenzaiトグルホットキー
-        HotkeySpec acceptPrediction{};  ///< 候補の固定・解除ホットキー
+        HotkeySpec acceptPrediction{};  ///< 候補の固定ホットキー
+        HotkeySpec unpinCandidate{};    ///< 候補の固定の解除ホットキー
         HotkeySpec deleteLearning{};    ///< 学習削除ホットキー
         HotkeySpec kanaCycle{};         ///< カナ種切替ホットキー
         HotkeySpec undoCommit{};        ///< 確定取消ホットキー
@@ -632,7 +633,7 @@ class HazkeyState : public std::enable_shared_from_this<HazkeyState> {
     /**
      * @brief 候補フォーカス中のキーイベントを処理する
      *
-     * 学習削除と予測受入と[Alt] + 数字選択と[Alt]と[Shift]の無操作を透過より先に検査する
+     * 学習削除と候補の固定・解除と[Alt] + 数字選択と[Alt]と[Shift]の無操作を透過より先に検査する
      * 印字可能キーは保留表示を解決してから確定と再入力を行う
      *
      * @param keyval IBusキーシンボル
@@ -648,7 +649,12 @@ class HazkeyState : public std::enable_shared_from_this<HazkeyState> {
      * @param candidateIndex 固定する候補の番号 (負の場合は固定できる変換結果が無い)
      */
     void handlePinCandidate(int candidateIndex);
-    /** @brief 先頭に固定した表記を解除して表示を作り直す */
+    /**
+     * @brief 最後に固定した1段を解除して入力中の表示へ戻る
+     *
+     * 固定が無い場合は何もせず、候補の選択も保つ
+     * 候補を選択しておらずカーソルが途中にある場合は、一時停止表示を保つ
+     */
     void handleUnpin();
 
     /**
@@ -1204,7 +1210,8 @@ class HazkeyState : public std::enable_shared_from_this<HazkeyState> {
     // --- ホットキー・プロファイル ---
     HotkeySpec liveConvertHotkey_{};            ///< ライブ変換トグルホットキー
     HotkeySpec zenzaiToggleHotkey_{};           ///< Zenzaiトグルホットキー
-    HotkeySpec acceptPredictionHotkey_{};       ///< 候補の固定・解除ホットキー
+    HotkeySpec acceptPredictionHotkey_{};       ///< 候補の固定ホットキー
+    HotkeySpec unpinCandidateHotkey_{};         ///< 候補の固定の解除ホットキー (無効時は照合しない)
     HotkeySpec deleteLearningHotkey_{};         ///< 学習削除ホットキー
     HotkeySpec kanaCycleHotkey_{};              ///< カナ種切替ホットキー (無効時は照合しない)
     HotkeySpec undoCommitHotkey_{};             ///< 確定取消ホットキー (無効時は照合しない)
