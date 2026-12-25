@@ -619,7 +619,9 @@ nonisolated struct Hazkey_Commands_AcceptPredictionResult: Sendable {
   init() {}
 }
 
-/// 固定した表記を解除する
+/// 固定した表記を、最後に固定した分から1段解除する
+///
+/// 例えば「言峰」、「言峰神父」の順に固定した場合は、「言峰」の固定へ戻る
 ///
 /// 入力中テキストは変更しない
 ///

@@ -213,6 +213,7 @@ HazkeyState::HazkeyState(std::shared_ptr<HazkeyUi> ui,
     // サーバプロファイル取得後に、loadServerProfile()が上書きする
     liveConvertHotkey_ = parseHotkey("", "Control+Shift+L");
     acceptPredictionHotkey_ = parseHotkey("", "F5");
+    unpinCandidateHotkey_ = parseHotkey("", "Shift+F5");
     zenzaiToggleHotkey_ = parseHotkey("", "Control+Alt+Z");
     deleteLearningHotkey_ = parseHotkey("", "Control+D");
     kanaCycleHotkey_ = parseHotkey("", "Muhenkan");
@@ -265,6 +266,7 @@ HazkeyState::IngressSnapshot HazkeyState::ingressSnapshot() const {
     snapshot.liveConvert = liveConvertHotkey_;
     snapshot.zenzaiToggle = zenzaiToggleHotkey_;
     snapshot.acceptPrediction = acceptPredictionHotkey_;
+    snapshot.unpinCandidate = unpinCandidateHotkey_;
     snapshot.deleteLearning = deleteLearningHotkey_;
     snapshot.kanaCycle = kanaCycleHotkey_;
     snapshot.undoCommit = undoCommitHotkey_;
@@ -645,20 +647,22 @@ gboolean HazkeyState::processKeyEvent(
 
     gboolean handled = FALSE;
     const bool pinKey = hotkeyMatches(keyval, state, acceptPredictionHotkey_);
+    const bool unpinKey = hotkeyMatches(keyval, state, unpinCandidateHotkey_);
     if (listVisible_ && cursorIndex_ >= 0) {
         // フォーカス済み候補リストは学習データ削除に必要なモディファイア組み合わせを持つ
         // 下のフィルタより先に振り分ける
         handled = candidateKeyEvent(keyval, state);
         if (outcome != nullptr) {
-            outcome->pinKeyHandled = handled && pinKey;
+            outcome->pinKeyHandled = handled && (pinKey || unpinKey);
         }
-    } else if (!composingText.empty() && pinKey) {
-        // 候補を選択していない時の固定ホットキーは、固定中なら解除し、固定が無ければ表示中のライブ変換の結果を固定する
-        if (!server_.getComposingHiraganaWithCursor().pinnedText.empty()) {
-            handleUnpin();
-        } else {
+    } else if (!composingText.empty() && (pinKey || unpinKey)) {
+        // 両方に同じキーを割り当てた場合は固定を優先する
+        if (pinKey) {
+            // 候補を選択していない時は、表示中のライブ変換の結果を固定する (固定中は後ろへ延ばす)
             flushPendingRefresh();
             handlePinCandidate(livePreeditIndex_);
+        } else {
+            handleUnpin();
         }
         handled = TRUE;
         if (outcome != nullptr) {
@@ -1128,7 +1132,12 @@ gboolean HazkeyState::candidateKeyEvent(guint keyval, guint state) {
         return TRUE;
     }
 
-    // カナ種切替は、学習データ削除キーと候補の固定キーの後、[Ctrl] / [Alt]の透過より先に判定する
+    if (hotkeyMatches(keyval, state, unpinCandidateHotkey_)) {
+        handleUnpin();
+        return TRUE;
+    }
+
+    // カナ種切替は、学習データ削除キーと候補の固定・解除キーの後、[Ctrl] / [Alt]の透過より先に判定する
     if (hotkeyMatches(keyval, state, kanaCycleHotkey_)) {
         directCharactorConversion(ConversionMode::KanaCycle);
         return TRUE;
@@ -1347,6 +1356,13 @@ void HazkeyState::loadServerProfile() {
         parseHotkey(profile.auto_convert_hotkey(), "Control+Shift+L");
     acceptPredictionHotkey_ =
         parseHotkey(profile.accept_prediction_hotkey(), "F5");
+    // 解除キーは、フィールドが無い場合 (旧サーバ) に既定値を使い、空文字列の場合は無効にする
+    unpinCandidateHotkey_ =
+        profile.has_unpin_candidate_hotkey()
+            ? (profile.unpin_candidate_hotkey().empty()
+                   ? HotkeySpec{}
+                   : parseHotkey(profile.unpin_candidate_hotkey(), "Shift+F5"))
+            : parseHotkey("", "Shift+F5");
     zenzaiToggleHotkey_ =
         parseHotkey(profile.zenzai_toggle_hotkey(), "Control+Alt+Z");
     deleteLearningHotkey_ =
@@ -1477,8 +1493,28 @@ void HazkeyState::handlePinCandidate(int candidateIndex) {
 }
 
 void HazkeyState::handleUnpin() {
+    if (discardIfSecureInput()) {
+        return;
+    }
+    const std::string pinnedText =
+        server_.getComposingHiraganaWithCursor().pinnedText;
+    if (discardIfSecureInput() || pinnedText.empty()) {
+        return;
+    }
     cancelPendingRefresh();
     server_.unpinCandidate();
+    if (discardIfSecureInput()) {
+        return;
+    }
+    if (isClauseBoundaryAdjusting_) {
+        // [Esc]で入力中の表示へ戻る場合と同じく、境界に置いたカーソルを末尾へ戻す
+        server_.moveCursor(1024);
+        if (discardIfSecureInput()) {
+            return;
+        }
+        isClauseBoundaryAdjusting_ = false;
+    }
+    // 途中にカーソルがある一時停止表示は保たれる
     showPreeditCandidateList();
 }
 
