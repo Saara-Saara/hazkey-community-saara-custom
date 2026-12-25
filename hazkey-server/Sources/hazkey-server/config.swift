@@ -1120,6 +1120,7 @@ class HazkeyServerConfig {
         }
         if !normalized.hasRawHalfwidthHotkey {
             normalized.rawHalfwidthHotkey = defaults.rawHalfwidthHotkey
+        }
         // 空文字列は固定の解除の無効化を表すため、フィールドが無い場合だけ既定値で補う
         if !normalized.hasUnpinCandidateHotkey {
             normalized.unpinCandidateHotkey = defaults.unpinCandidateHotkey
