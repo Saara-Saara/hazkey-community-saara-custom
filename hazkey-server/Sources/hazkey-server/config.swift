@@ -123,6 +123,8 @@ let builtInKeymaps = [
     "Japanese Bracket",
     "Fullwidth Bracket",
     "Halfwidth Bracket",
+    "JIS Kana Fullwidth Period",
+    "JIS Kana Fullwidth Comma",
 ].map { name in
     Hazkey_Config_Keymap.with {
         $0.name = name
@@ -549,6 +551,7 @@ class HazkeyServerConfig {
         newConf.katakanaHalfwidthHotkey = "F8"
         newConf.rawFullwidthHotkey = "F9"
         newConf.rawHalfwidthHotkey = "F10"
+        newConf.fullwidthDirectHotkey = "Shift+Muhenkan"
         newConf.auxTextMode = Hazkey_Config_Profile.AuxTextMode.auxTextShowWhenCursorNotAtEnd
         newConf.suggestionListMode =
             Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
@@ -557,6 +560,7 @@ class HazkeyServerConfig {
         newConf.numCandidatesPerPage = 9
         newConf.candidateDigitKeyAction = .candidateDigitSelectAndCommit
         newConf.keypadInputMode = .keypadInputPassthrough
+        newConf.kanaDigitRowInput = true
         newConf.useRichCandidates = false
         newConf.useInputHistory = true
         newConf.useAddressDictionary = false
@@ -1043,6 +1047,7 @@ class HazkeyServerConfig {
     /// - 候補表示件数
     /// - 切替ホットキー
     /// - テンキーの入力設定 ([keypad_input_mode])
+    /// - かな入力での候補選択中の数字段 ([kana_digit_row_input])
     /// - 半角カナ
     /// - 拡張絵文字
     /// - [use_address_dictionary]
@@ -1089,6 +1094,9 @@ class HazkeyServerConfig {
         if !normalized.hasKeypadInputMode || normalized.keypadInputMode == .unspecified {
             normalized.keypadInputMode = defaults.keypadInputMode
         }
+        if !normalized.hasKanaDigitRowInput {
+            normalized.kanaDigitRowInput = defaults.kanaDigitRowInput
+        }
         if !normalized.hasZenzaiInferLimit {
             normalized.zenzaiInferLimit = defaults.zenzaiInferLimit
         }
@@ -1126,6 +1134,22 @@ class HazkeyServerConfig {
         // 空文字列は固定の解除の無効化を表すため、フィールドが無い場合だけ既定値で補う
         if !normalized.hasUnpinCandidateHotkey {
             normalized.unpinCandidateHotkey = defaults.unpinCandidateHotkey
+        }
+        // 空文字列は全角の直接入力の切替の無効化を表すため、フィールドが無い場合のみ補う
+        // 更新で利用者の割り当てを奪わないよう、他のホットキーが既定値と同じキーの場合は無効にする
+        if !normalized.hasFullwidthDirectHotkey {
+            let assigned = [
+                normalized.autoConvertHotkey, normalized.acceptPredictionHotkey,
+                normalized.unpinCandidateHotkey, normalized.zenzaiToggleHotkey,
+                normalized.deleteLearningHotkey, normalized.kanaCycleHotkey,
+                normalized.undoCommitHotkey,
+                // フォーク独自の直接変換ホットキーも既存割り当てとして数える
+                normalized.hiraganaHotkey, normalized.katakanaFullwidthHotkey,
+                normalized.katakanaHalfwidthHotkey, normalized.rawFullwidthHotkey,
+                normalized.rawHalfwidthHotkey,
+            ]
+            normalized.fullwidthDirectHotkey =
+                assigned.contains(defaults.fullwidthDirectHotkey) ? "" : defaults.fullwidthDirectHotkey
         }
         if !normalized.specialConversionMode.hasHalfwidthKatakana {
             normalized.specialConversionMode.halfwidthKatakana =
@@ -1619,13 +1643,17 @@ class HazkeyServerConfig {
     ///
     /// 内蔵定義と利用者定義TSVを合成し、不明な定義や読み込み失敗は飛ばす
     ///
-    /// - Returns: 合成済みキーマップを返す
-    func loadKeymap() -> Keymap {
+    /// 「JIS Kana」が有効な時は、どのキーマップにも対応が無いカタカナをひらがなへ直す
+    ///
+    /// - Returns: 合成済みキーマップと、JISかな配列のキーの種類ごとの対応表を返す
+    func loadKeymap() -> (keymap: Keymap, jisKanaKeys: JISKanaKeyMap) {
         var maps: Keymap = [:]
+        // 「JIS Kana」の対応が残っている入力文字 (「JIS Kana」が無効ならnil)
+        var jisKanaInputs: Set<Character>?
         outer: for enabledKeymap in currentProfile.enabledKeymaps.reversed() {
             var newKeymapRule: Keymap
             if enabledKeymap.isBuiltIn {
-                switch enabledKeymap.filename {
+                switch enabledKeymap.builtInIdentifier {
                 case "JIS Kana":
                     newKeymapRule = JISKanaMap
                 case "Japanese Symbol":
@@ -1652,6 +1680,10 @@ class HazkeyServerConfig {
                     newKeymapRule = fullwidthBracketMap
                 case "Halfwidth Bracket":
                     newKeymapRule = halfwidthBracketMap
+                case "JIS Kana Fullwidth Period":
+                    newKeymapRule = jisKanaFullwidthPeriodMap
+                case "JIS Kana Fullwidth Comma":
+                    newKeymapRule = jisKanaFullwidthCommaMap
                 default:
                     hazkeyLog("Unknown built-in keymap: \(enabledKeymap.name)")
                     continue outer
@@ -1672,9 +1704,25 @@ class HazkeyServerConfig {
                 }
             }
             maps.merge(newKeymapRule) { (_, second) in second }
+            if enabledKeymap.isJISKana {
+                jisKanaInputs = Set(newKeymapRule.keys)
+            } else {
+                jisKanaInputs?.subtract(newKeymapRule.keys)
+            }
         }
 
-        return maps
+        guard let jisKanaInputs else {
+            return (maps, [:])
+        }
+        // 他のキーマップが決めた文字を変えないよう、残った対応の置き換えと、対応の無い文字の補完に限る
+        var jisKanaKeys = jisKanaKeyOverrides.mapValues { rows in
+            rows.filter { jisKanaInputs.contains($0.key) }
+        }
+        for (key, rows) in jisKanaKeyFallbacks {
+            jisKanaKeys[key] = rows.filter { maps[$0.key] == nil }
+        }
+        maps.merge(katakanaToHiraganaMap) { (first, _) in first }
+        return (maps, jisKanaKeys)
     }
 
     /// 単一ファイル名とサイズを検証し、設定ディレクトリ外の読み込みを拒否する
@@ -1881,6 +1929,21 @@ class HazkeyServerConfig {
         }
         setGGMLVulkanKeepalive(
             device: selectedName, seconds: currentProfile.zenzaiGpuKeepaliveSecondsEffective)
+    }
+}
+
+/// 組み込みキーマップの識別を提供する
+extension Hazkey_Config_Profile.EnabledKeymap {
+    /// 組み込みキーマップを選ぶ名前である
+    ///
+    /// 設定画面は、接続中のサーバが知らない組み込みキーマップの[filename]を空で保存するため、空の場合は[name]を使用する
+    var builtInIdentifier: String {
+        filename.isEmpty ? name : filename
+    }
+
+    /// 組み込みの「JIS Kana」かどうかである
+    var isJISKana: Bool {
+        isBuiltIn && builtInIdentifier == "JIS Kana"
     }
 }
 

@@ -34,6 +34,8 @@ inline const QString japaneseBracket = QStringLiteral("Japanese Bracket");
 inline const QString fullwidthBracket = QStringLiteral("Fullwidth Bracket");
 inline const QString halfwidthBracket = QStringLiteral("Halfwidth Bracket");
 inline const QString jisKana = QStringLiteral("JIS Kana");
+inline const QString jisKanaFullwidthPeriod = QStringLiteral("JIS Kana Fullwidth Period");
+inline const QString jisKanaFullwidthComma = QStringLiteral("JIS Kana Fullwidth Comma");
 } // namespace BasicInputStyleKeymaps
 
 /**
