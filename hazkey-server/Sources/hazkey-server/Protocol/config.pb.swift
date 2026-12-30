@@ -2156,6 +2156,7 @@ nonisolated extension Hazkey_Config_Profile: SwiftProtobuf.Message, SwiftProtobu
       } }()
       try { if let v = _storage._rawHalfwidthHotkey {
         try visitor.visitSingularStringField(value: v, fieldNumber: 1006)
+      } }()
       try { if let v = _storage._nagamochiCorrectionHistory {
         try visitor.visitSingularBoolField(value: v, fieldNumber: 142)
       } }()
