@@ -203,9 +203,11 @@ MainWindow::MainWindow(QWidget* parent)
       downloadProgressDialog_(nullptr) {
     ui_->setupUi(this);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-    // 確定取消ホットキーは1つのキーの組み合わせだけを受け付ける
+    // 確定取消・全角の直接入力・候補の固定の解除の各ホットキーは1つのキーの組み合わせのみを受け付ける
     // (setMaximumSequenceLength は Qt 6.5 で追加されたため、それ未満では他のホットキー欄と同じ挙動になる)
     ui_->undoCommitHotkey->setMaximumSequenceLength(1);
+    ui_->fullwidthDirectHotkey->setMaximumSequenceLength(1);
+    ui_->unpinCandidateHotkey->setMaximumSequenceLength(1);
 #endif
 
     // 入力テーブル設定のモード切替タブを均等幅にする
@@ -286,6 +288,7 @@ QString MainWindow::uiStateKey() const {
     state.insert("auxiliaryText", ui_->auxiliaryText->currentIndex());
     state.insert("suggestionList", ui_->suggestionList->currentIndex());
     state.insert("candidateDigitKeyAction", ui_->candidateDigitKeyAction->currentIndex());
+    state.insert("kanaDigitRowInput", ui_->kanaDigitRowInput->isChecked());
     // テンキーは2つのウィジェットの生の値ではなく実効値を記録する (素通り中のコンボ変更を未保存扱いにしない)
     state.insert("keypadInputMode",
                  static_cast<int>(ConfigDefs::KeypadInputMode::getFromUi(
@@ -306,6 +309,9 @@ QString MainWindow::uiStateKey() const {
     state.insert("zenzaiAlignmentSeparator", ui_->zenzaiAlignmentSeparator->isChecked());
     state.insert("zenzaiCpuTiledMatmul", ui_->zenzaiCpuTiledMatmul->isChecked());
     state.insert("zenzaiGpuKeepalive", ui_->zenzaiGpuKeepalive->isChecked());
+    state.insert("nagamochiCorrectionHistory", ui_->nagamochiCorrectionHistory->isChecked());
+    state.insert("nagamochiUserDictionaryHistory",
+                 ui_->nagamochiUserDictionaryHistory->isChecked());
     state.insert("useZenzaiCustomWeight", ui_->useZenzaiCustomWeight->isChecked());
     state.insert("useUserDict", ui_->useUserDict->isChecked());
     state.insert("halfwidthKatakanaConversion", ui_->halfwidthKatakanaConversion->isChecked());
@@ -332,8 +338,10 @@ QString MainWindow::uiStateKey() const {
     state.insert("liveConvertHotkey", ui_->liveConvertHotkey->keySequence().toString());
     state.insert("deleteLearningHotkey", ui_->deleteLearningHotkey->keySequence().toString());
     state.insert("acceptPredictionHotkey", ui_->acceptPredictionHotkey->keySequence().toString());
+    state.insert("unpinCandidateHotkey", ui_->unpinCandidateHotkey->keySequence().toString());
     state.insert("zenzaiToggleHotkey", ui_->zenzaiToggleHotkey->keySequence().toString());
     state.insert("kanaCycleHotkey", ui_->kanaCycleHotkey->keySequence().toString());
+    state.insert("fullwidthDirectHotkey", ui_->fullwidthDirectHotkey->keySequence().toString());
     state.insert("undoCommitHotkey", ui_->undoCommitHotkey->keySequence().toString());
     state.insert("predictionSelectKeys", ui_->predictionSelectKeys->text());
     state.insert("hiraganaHotkey", ui_->hiraganaHotkey->keySequence().toString());
@@ -497,11 +505,13 @@ void MainWindow::connectSignals() {
             [this](bool) { recomputeDirtyState(); });
     connect(ui_->useRichSuggestion, &QCheckBox::toggled, this,
             [this](bool) { recomputeDirtyState(); });
+    connect(ui_->kanaDigitRowInput, &QCheckBox::toggled, this,
+            [this](bool) { recomputeDirtyState(); });
     connect(ui_->useRichCandidates, &QCheckBox::toggled, this,
             [this](bool) { recomputeDirtyState(); });
     connect(ui_->enableZenzai, &QCheckBox::toggled, this,
             [this](bool) {
-                updateAcceptPredictionHotkeyUi();
+                updateCandidatePinHotkeysUi();
                 recomputeDirtyState();
             });
     connect(ui_->zenzaiContextualConversion, &QCheckBox::toggled, this,
@@ -520,6 +530,10 @@ void MainWindow::connectSignals() {
                 updateGpuKeepaliveUi();
                 recomputeDirtyState();
             });
+    connect(ui_->nagamochiCorrectionHistory, &QCheckBox::toggled, this,
+            [this](bool) { recomputeDirtyState(); });
+    connect(ui_->nagamochiUserDictionaryHistory, &QCheckBox::toggled, this,
+            [this](bool) { recomputeDirtyState(); });
     connect(ui_->halfwidthKatakanaConversion, &QCheckBox::toggled, this,
             [this](bool) { recomputeDirtyState(); });
     connect(ui_->extendedEmojiConversion, &QCheckBox::toggled, this,
@@ -573,9 +587,14 @@ void MainWindow::connectSignals() {
     connect(ui_->acceptPredictionHotkey,
             &QKeySequenceEdit::keySequenceChanged, this,
             [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->unpinCandidateHotkey,
+            &QKeySequenceEdit::keySequenceChanged, this,
+            [this](const QKeySequence&) { recomputeDirtyState(); });
     connect(ui_->zenzaiToggleHotkey, &QKeySequenceEdit::keySequenceChanged,
             this, [this](const QKeySequence&) { recomputeDirtyState(); });
     connect(ui_->kanaCycleHotkey, &QKeySequenceEdit::keySequenceChanged, this,
+            [this](const QKeySequence&) { recomputeDirtyState(); });
+    connect(ui_->fullwidthDirectHotkey, &QKeySequenceEdit::keySequenceChanged, this,
             [this](const QKeySequence&) { recomputeDirtyState(); });
     connect(ui_->undoCommitHotkey, &QKeySequenceEdit::keySequenceChanged, this,
             [this](const QKeySequence&) { recomputeDirtyState(); });
@@ -692,6 +711,10 @@ void MainWindow::updateZenzaiAvailabilityUi() {
         ui_->browseZenzaiWeightPath->setEnabled(false);
         ui_->zenzaiBackendDevice->setEnabled(false);
         ui_->zenzaiToggleHotkey->setEnabled(false);
+        ui_->nagamochiCorrectionHistory->setVisible(false);
+        ui_->nagamochiCorrectionHistoryLabel->setVisible(false);
+        ui_->nagamochiUserDictionaryHistory->setVisible(false);
+        ui_->nagamochiUserDictionaryHistoryLabel->setVisible(false);
         ui_->manageZenzaiModels->setEnabled(false);
         ui_->manageZenzaiModels->setVisible(false);
 
@@ -722,6 +745,10 @@ void MainWindow::updateZenzaiAvailabilityUi() {
         ui_->browseZenzaiWeightPath->setEnabled(false);
         ui_->zenzaiBackendDevice->setEnabled(false);
         ui_->zenzaiToggleHotkey->setEnabled(false);
+        ui_->nagamochiCorrectionHistory->setVisible(false);
+        ui_->nagamochiCorrectionHistoryLabel->setVisible(false);
+        ui_->nagamochiUserDictionaryHistory->setVisible(false);
+        ui_->nagamochiUserDictionaryHistoryLabel->setVisible(false);
         ui_->manageZenzaiModels->setEnabled(true);
         ui_->manageZenzaiModels->setVisible(false);
 
@@ -806,7 +833,7 @@ void MainWindow::updateZenzaiAvailabilityUi() {
     }
 
     updateGpuKeepaliveUi();
-    updateAcceptPredictionHotkeyUi();
+    updateCandidatePinHotkeysUi();
 }
 
 void MainWindow::updateConditioningUi() {
@@ -901,6 +928,15 @@ void MainWindow::updateRightContextUi() {
     ui_->zenzaiAlignmentSeparatorLabel->setEnabled(separatorSupported);
     ui_->zenzaiAlignmentSeparator->setToolTip(separatorTip);
     ui_->zenzaiAlignmentSeparatorLabel->setToolTip(separatorTip);
+
+    // 訂正履歴とユーザ辞書の語の履歴はNagamochiのみで働くため、他のモデルでは表示しない
+    // チェック状態は変更しない
+    const bool nagamochi = zenzaiModelIsNagamochi(
+        useCustomWeight ? customPath : ZenzaiModelManager::getActiveModelKey());
+    ui_->nagamochiCorrectionHistory->setVisible(nagamochi);
+    ui_->nagamochiCorrectionHistoryLabel->setVisible(nagamochi);
+    ui_->nagamochiUserDictionaryHistory->setVisible(nagamochi);
+    ui_->nagamochiUserDictionaryHistoryLabel->setVisible(nagamochi);
 }
 
 void MainWindow::updateGpuKeepaliveUi() {
@@ -932,19 +968,28 @@ void MainWindow::updateGpuKeepaliveUi() {
     ui_->zenzaiGpuKeepaliveSecondsLabel->setEnabled(secondsUsable);
 }
 
-void MainWindow::updateAcceptPredictionHotkeyUi() {
-    // 候補の固定 / 解除はニューラル変換が有効な時のみ働く
+void MainWindow::updateCandidatePinHotkeysUi() {
+    // 候補の固定・解除はニューラル変換が有効な時のみ働く
     // 無効表示でもキーの値は保持し、保存や未保存変更の判定には影響させない
     const bool available = ui_->enableZenzai->isEnabled() && ui_->enableZenzai->isChecked();
     ui_->acceptPredictionHotkey->setEnabled(available);
     ui_->acceptPredictionHotkeyLabel->setEnabled(available);
-    const QString tip = available
-                            ? tr("Pins the selected candidate, or the displayed conversion result if none is selected.\n"
-                                 "Press again without selecting a candidate to unpin it.\n"
-                                 "Only works while neural conversion is enabled.")
-                            : tr("Unavailable because neural conversion is disabled.");
-    ui_->acceptPredictionHotkey->setToolTip(tip);
-    ui_->acceptPredictionHotkeyLabel->setToolTip(tip);
+    ui_->unpinCandidateHotkey->setEnabled(available);
+    ui_->unpinCandidateHotkeyLabel->setEnabled(available);
+    const QString pinTip = available
+                               ? tr("Pins the selected candidate, or the displayed conversion result if none is selected.\n"
+                                    "Press again after typing more to extend the pinned range.\n"
+                                    "Only works while neural conversion is enabled.")
+                               : tr("Unavailable because neural conversion is disabled.");
+    const QString unpinTip = available
+                                 ? tr("Unpins the most recently pinned part, one step at a time.\n"
+                                      "Clear the field to disable it.\n"
+                                      "Only works while neural conversion is enabled.")
+                                 : tr("Unavailable because neural conversion is disabled.");
+    ui_->acceptPredictionHotkey->setToolTip(pinTip);
+    ui_->acceptPredictionHotkeyLabel->setToolTip(pinTip);
+    ui_->unpinCandidateHotkey->setToolTip(unpinTip);
+    ui_->unpinCandidateHotkeyLabel->setToolTip(unpinTip);
 }
 
 bool MainWindow::loadCurrentConfig(bool fetchConfig) {
@@ -1000,6 +1045,12 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     SET_COMBO_FROM_CONFIG(ConfigDefs::AuxTextMode, ui_->auxiliaryText, currentProfile_->aux_text_mode());
     SET_COMBO_FROM_CONFIG(ConfigDefs::SuggestionListMode, ui_->suggestionList, currentProfile_->suggestion_list_mode());
     SET_COMBO_FROM_CONFIG(ConfigDefs::CandidateDigitKeyAction, ui_->candidateDigitKeyAction, currentProfile_->candidate_digit_key_action());
+    // フィールドが無い場合は既定のONとする
+    SET_CHECKBOX(ui_->kanaDigitRowInput,
+                 currentProfile_->has_kana_digit_row_input()
+                     ? currentProfile_->kana_digit_row_input()
+                     : ConfigDefs::CheckboxDefaults::KANA_DIGIT_ROW_INPUT,
+                 ConfigDefs::CheckboxDefaults::KANA_DIGIT_ROW_INPUT);
     // フィールドが無い場合はUNSPECIFIEDとなり、素通りとして表示する
     ConfigDefs::KeypadInputMode::setToUi(ui_->keypadPassthrough,
                                          ui_->keypadWidth,
@@ -1059,6 +1110,17 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     SET_CHECKBOX(ui_->zenzaiGpuKeepalive,
                  currentProfile_->zenzai_gpu_keepalive(),
                  ConfigDefs::CheckboxDefaults::ZENZAI_GPU_KEEPALIVE);
+    // Nagamochiの2項目は、フィールドが無い場合は既定のONとする
+    SET_CHECKBOX(ui_->nagamochiCorrectionHistory,
+                 currentProfile_->has_nagamochi_correction_history()
+                     ? currentProfile_->nagamochi_correction_history()
+                     : ConfigDefs::CheckboxDefaults::NAGAMOCHI_CORRECTION_HISTORY,
+                 ConfigDefs::CheckboxDefaults::NAGAMOCHI_CORRECTION_HISTORY);
+    SET_CHECKBOX(ui_->nagamochiUserDictionaryHistory,
+                 currentProfile_->has_nagamochi_user_dictionary_history()
+                     ? currentProfile_->nagamochi_user_dictionary_history()
+                     : ConfigDefs::CheckboxDefaults::NAGAMOCHI_USER_DICTIONARY_HISTORY,
+                 ConfigDefs::CheckboxDefaults::NAGAMOCHI_USER_DICTIONARY_HISTORY);
     SET_CHECKBOX(ui_->useZenzaiCustomWeight,
                  currentProfile_->use_zenzai_custom_weight(),
                  ConfigDefs::CheckboxDefaults::USE_ZENZAI_CUSTOM_WEIGHT);
@@ -1164,11 +1226,23 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     }
 
     {
-        // 候補の固定 / 解除ホットキー
+        // 候補の固定ホットキー
         // 空の場合はクライアント内蔵の既定値を使用する
         const std::string storedAcceptHotkey = currentProfile_->accept_prediction_hotkey();
         const QString fcitxAcceptStr = QString::fromStdString(storedAcceptHotkey.empty() ? "F5" : storedAcceptHotkey);
         ui_->acceptPredictionHotkey->setKeySequence(qKeySequenceFromFcitxKeyString(fcitxAcceptStr));
+    }
+
+    {
+        // 候補の固定の解除ホットキー
+        // 他のホットキーと異なり、空文字列は無効を表すため既定値で置き換えない
+        // フィールドが無い場合 (旧サーバ) だけ、クライアントと同じ既定値を表示する
+        const QString fcitxUnpinStr =
+            currentProfile_->has_unpin_candidate_hotkey()
+                ? QString::fromStdString(currentProfile_->unpin_candidate_hotkey())
+                : QStringLiteral("Shift+F5");
+        ui_->unpinCandidateHotkey->setKeySequence(
+            qKeySequenceFromFcitxKeyString(fcitxUnpinStr));
     }
 
     {
@@ -1190,6 +1264,15 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
                 : QStringLiteral("Muhenkan");
         ui_->kanaCycleHotkey->setKeySequence(qKeySequenceFromFcitxKeyString(fcitxKanaCycleStr));
     }
+
+    {
+        // 全角の直接入力ホットキー
+        // 空文字列は無効を表すため既定値で置き換えない
+        // フィールドが無い場合 (旧サーバ) も、クライアントと同じく無効として表示する
+        ui_->fullwidthDirectHotkey->setKeySequence(qKeySequenceFromFcitxKeyString(
+            QString::fromStdString(currentProfile_->fullwidth_direct_hotkey())));
+    }
+
     // 確定取消ホットキー
     // 他のホットキーと異なり、空文字列は無効を表すため既定値で置き換えない
     // フィールドが無い場合 (旧サーバ) だけ、クライアントと同じ既定値を表示する
@@ -1281,7 +1364,7 @@ bool MainWindow::loadCurrentConfig(bool fetchConfig) {
     syncAdvancedToBasic();
 
     updateGpuKeepaliveUi();
-    updateAcceptPredictionHotkeyUi();
+    updateCandidatePinHotkeysUi();
 
     setConfigLoading(false);
 
@@ -1310,6 +1393,8 @@ bool MainWindow::saveCurrentConfig() {
         ConfigDefs::SuggestionListMode, ui_->suggestionList));
     currentProfile_->set_candidate_digit_key_action(GET_COMBO_TO_CONFIG(
         ConfigDefs::CandidateDigitKeyAction, ui_->candidateDigitKeyAction));
+    currentProfile_->set_kana_digit_row_input(
+        GET_CHECKBOX_BOOL(ui_->kanaDigitRowInput));
     currentProfile_->set_keypad_input_mode(ConfigDefs::KeypadInputMode::getFromUi(
         ui_->keypadPassthrough, ui_->keypadWidth));
 
@@ -1343,6 +1428,10 @@ bool MainWindow::saveCurrentConfig() {
         GET_CHECKBOX_BOOL(ui_->zenzaiCpuTiledMatmul));
     currentProfile_->set_zenzai_gpu_keepalive(
         GET_CHECKBOX_BOOL(ui_->zenzaiGpuKeepalive));
+    currentProfile_->set_nagamochi_correction_history(
+        GET_CHECKBOX_BOOL(ui_->nagamochiCorrectionHistory));
+    currentProfile_->set_nagamochi_user_dictionary_history(
+        GET_CHECKBOX_BOOL(ui_->nagamochiUserDictionaryHistory));
     currentProfile_->set_use_zenzai_custom_weight(
         GET_CHECKBOX_BOOL(ui_->useZenzaiCustomWeight));
     currentProfile_->set_use_user_dictionary(GET_CHECKBOX_BOOL(ui_->useUserDict));
@@ -1399,11 +1488,19 @@ bool MainWindow::saveCurrentConfig() {
         fcitxKeyStringFromQKeySequence(
             ui_->acceptPredictionHotkey->keySequence())
             .toStdString());
+    currentProfile_->set_unpin_candidate_hotkey(
+        fcitxKeyStringFromQKeySequence(
+            ui_->unpinCandidateHotkey->keySequence())
+            .toStdString());
     currentProfile_->set_zenzai_toggle_hotkey(
         fcitxKeyStringFromQKeySequence(ui_->zenzaiToggleHotkey->keySequence())
             .toStdString());
     currentProfile_->set_kana_cycle_hotkey(
         fcitxKeyStringFromQKeySequence(ui_->kanaCycleHotkey->keySequence())
+            .toStdString());
+    currentProfile_->set_fullwidth_direct_hotkey(
+        fcitxKeyStringFromQKeySequence(
+            ui_->fullwidthDirectHotkey->keySequence())
             .toStdString());
     currentProfile_->set_undo_commit_hotkey(
         fcitxKeyStringFromQKeySequence(ui_->undoCommitHotkey->keySequence())
@@ -2189,16 +2286,22 @@ void MainWindow::setBasicTabEnabled(bool enabled) {
 }
 
 void MainWindow::updateKanaModeControls(bool isKana) {
-    // かなモードでは句読点・数字・記号・引用符・括弧を無効化し、空白形式のみ変更できる
+    // 数字・記号・引用符・括弧のキーはかなの入力に使用するため、かなモードでは無効化する
     const QList<QComboBox*> restricted = {
-        ui_->punctuationStyle, ui_->numberStyle, ui_->commonSymbolStyle,
+        ui_->numberStyle, ui_->commonSymbolStyle,
         ui_->quotationStyle, ui_->bracketStyle};
 
     for (QComboBox* combo : restricted) {
         combo->setEnabled(!isKana);
         // 無効状態が分かるようツールチップを更新する
-        combo->setToolTip(isKana ? tr("Disabled in Kana mode") : QString());
+        combo->setToolTip(isKana
+            ? tr("Not available in Kana mode because these keys type kana.\n"
+                 "To type numbers and symbols, press Shift alone to switch to direct input.")
+            : QString());
     }
+    ui_->punctuationStyle->setToolTip(isKana
+        ? tr("Select the punctuation typed with Shift + comma and Shift + period.")
+        : QString());
 }
 
 BasicInputStyleSelection MainWindow::currentBasicSelection() const {
@@ -2393,6 +2496,12 @@ QString MainWindow::translateKeymapName(const QString& keymapName,
     }
     else if (keymapName == "Fullwidth Space") {
         return tr("Fullwidth Space");
+    }
+    else if (keymapName == "JIS Kana Fullwidth Period") {
+        return tr("JIS Kana Fullwidth Period");
+    }
+    else if (keymapName == "JIS Kana Fullwidth Comma") {
+        return tr("JIS Kana Fullwidth Comma");
     }
 
     return keymapName;

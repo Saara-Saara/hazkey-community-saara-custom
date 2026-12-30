@@ -149,7 +149,7 @@ void HazkeyUi::updatePreeditSelection(const std::string& text,
                                    IBUS_ATTR_UNDERLINE_SINGLE, 0,
                                    static_cast<guint>(selectionLen));
     }
-    ibus_engine_update_preedit_text(engine_, t, 0, TRUE);
+    showPreedit(t, 0);
 }
 
 void HazkeyUi::updatePreeditRange(const std::string& text, glong startChar,
@@ -173,7 +173,7 @@ void HazkeyUi::updatePreeditRange(const std::string& text, glong startChar,
         ibus_text_append_attribute(t, IBUS_ATTR_TYPE_FOREGROUND, 0x000000, 0,
                                    static_cast<guint>(pinnedLen));
     }
-    ibus_engine_update_preedit_text(engine_, t, cursorChar, TRUE);
+    showPreedit(t, cursorChar);
 }
 
 void HazkeyUi::updatePreeditHighlighted(const std::string& text) {
@@ -193,7 +193,13 @@ void HazkeyUi::updatePreeditHighlighted(const std::string& text) {
                                    IBUS_ATTR_UNDERLINE_SINGLE, 0,
                                    static_cast<guint>(charLen));
     }
-    ibus_engine_update_preedit_text(engine_, t, 0, TRUE);
+    showPreedit(t, 0);
+}
+
+void HazkeyUi::showPreedit(IBusText* text, guint cursorChar) {
+    // 離脱後のCommitTextは元の入力欄へ届かないため、離脱時の確定はIBusとクライアントに任せる
+    ibus_engine_update_preedit_text_with_mode(engine_, text, cursorChar, TRUE,
+                                              IBUS_ENGINE_PREEDIT_COMMIT);
 }
 
 void HazkeyUi::hidePreedit() {
@@ -331,8 +337,9 @@ void HazkeyUi::updateAuxiliaryTextWithCursor(const std::string& auxUp,
     ibus_engine_update_auxiliary_text(engine_, aux, !text.empty());
 }
 
-void HazkeyUi::registerProperties(bool directInput, bool zenzaiEnabled,
-                                  bool liveConvertEnabled) {
+void HazkeyUi::registerProperties(
+    hazkey::commands::CurrentInputModeInfo::InputMode inputMode,
+    bool zenzaiEnabled, bool liveConvertEnabled) {
     if (retired_) {
         return;
     }
@@ -363,7 +370,7 @@ void HazkeyUi::registerProperties(bool directInput, bool zenzaiEnabled,
     // 先に状態を適用しておくことで、登録するリスト自体に反映済みの状態が載る
     // propertiesRegistered_を落としておけば、更新はオブジェクトへの反映だけになる
     propertiesRegistered_ = false;
-    updateInputModeProperty(directInput);
+    updateInputModeProperty(inputMode);
     updateZenzaiProperty(zenzaiEnabled);
     updateLiveConvertProperty(liveConvertEnabled);
     ibus_engine_register_properties(engine_, propertyList_);
@@ -376,19 +383,26 @@ void HazkeyUi::reregisterPropertiesIfChanged(bool changed) {
     }
 }
 
-void HazkeyUi::updateInputModeProperty(bool directInput) {
+void HazkeyUi::updateInputModeProperty(
+    hazkey::commands::CurrentInputModeInfo::InputMode inputMode) {
     if (retired_ || inputModeProperty_ == nullptr) {
         return;
     }
-    const bool changed = directInput != inputModeDirect_;
-    inputModeDirect_ = directInput;
-    ibus_property_set_label(
-        inputModeProperty_,
-        ibus_text_new_from_string(tr(directInput ? "A" : "あ")));
-    ibus_property_set_tooltip(
-        inputModeProperty_,
-        ibus_text_new_from_string(
-            tr(directInput ? "[Direct Input]" : "Hiragana input")));
+    const bool changed = inputMode != inputMode_;
+    inputMode_ = inputMode;
+    const char* label = "あ";
+    const char* tooltip = "Hiragana input";
+    if (inputMode == hazkey::commands::CurrentInputModeInfo::DIRECT) {
+        label = "A";
+        tooltip = "[Direct Input]";
+    } else if (inputMode == hazkey::commands::CurrentInputModeInfo::FULLWIDTH_DIRECT) {
+        label = "Ａ";
+        tooltip = "[Fullwidth Direct Input]";
+    }
+    ibus_property_set_label(inputModeProperty_,
+                            ibus_text_new_from_string(tr(label)));
+    ibus_property_set_tooltip(inputModeProperty_,
+                              ibus_text_new_from_string(tr(tooltip)));
     if (!propertiesRegistered_) {
         return;
     }

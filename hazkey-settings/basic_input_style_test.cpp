@@ -24,7 +24,8 @@ QVector<BasicAvailableEntry> fullAvailableKeymaps()
         fullwidthPeriod, fullwidthComma, fullwidthNumber, fullwidthSpace,
         japaneseSymbol, legacyFullwidthSymbol,
         fullwidthBasicSymbol, fullwidthQuotation, typographicQuotation,
-        japaneseBracket, fullwidthBracket, halfwidthBracket, jisKana};
+        japaneseBracket, fullwidthBracket, halfwidthBracket, jisKana,
+        jisKanaFullwidthPeriod, jisKanaFullwidthComma};
     QVector<BasicAvailableEntry> entries;
     for (const QString& name : names) {
         entries.append({name, true, QStringLiteral("builtin/") + name + QStringLiteral(".keymap")});
@@ -166,7 +167,7 @@ void BasicInputStyleTest::planRespectsPriorityOrder()
     halfwidth.spaceStyle = 1;       // 半角
     check(halfwidth, {fullwidthComma, fullwidthBracket, japaneseSymbol});
 
-    // かなモードは選択値に依らず [JIS Kana] と任意の [Fullwidth Space] だけを使う
+    // かなモードは [JIS Kana] と、任意の [Fullwidth Space]・句読点だけを使う
     BasicInputStyleSelection kanaSelection;
     kanaSelection.mainInputStyle = 1;
     kanaSelection.quotationStyle = 1;
@@ -194,6 +195,23 @@ void BasicInputStyleTest::planRespectsPriorityOrder()
         projectBasicInputStyle(QString(), fullSpace.keymaps, fullSpace.tables);
     QVERIFY(fullSpaceProjection.compatible);
     QCOMPARE(fullSpaceProjection.selection.spaceStyle, 0);
+
+    // 句読点は4通りとも、かなモード用のキーマップへ変換して元の選択へ戻せる
+    const QStringList kanaPunctuation[] = {
+        {}, {jisKanaFullwidthPeriod, jisKanaFullwidthComma},
+        {jisKanaFullwidthComma}, {jisKanaFullwidthPeriod}};
+    for (int style = 0; style < 4; ++style) {
+        kanaSelection.punctuationStyle = style;
+        const BasicInputStylePlan plan = buildBasicInputStylePlan(
+            kanaSelection, fullAvailableKeymaps(), fullAvailableTables());
+        QVERIFY(plan.ok);
+        QCOMPARE(namesOf(plan),
+                 QStringList{fullwidthSpace} + kanaPunctuation[style] + QStringList{jisKana});
+        const BasicInputStyleProjection projection =
+            projectBasicInputStyle(QString(), plan.keymaps, plan.tables);
+        QVERIFY(projection.compatible);
+        QCOMPARE(projection.selection.punctuationStyle, style);
+    }
 }
 
 void BasicInputStyleTest::planMissingKeymapFailsAllOrNothing()
@@ -354,6 +372,8 @@ void BasicInputStyleTest::projectionLegacyFullwidthSymbolCompatible()
     QVERIFY(!project({jisKana, fullwidthSpace}, {kana}, QString()).compatible);
     QVERIFY(!project({japaneseBracket, jisKana}, {kana}, QString()).compatible);
     QVERIFY(!project({fullwidthSpace}, {kana}, QString()).compatible);
+    // ローマ字用の句読点は「る」「ね」を打てなくするため、かなモードでは非互換
+    QVERIFY(!project({fullwidthPeriod, jisKana}, {kana}, QString()).compatible);
     QVERIFY(!project({jisKana}, {kana}, kRomajiSubmode).compatible);
 }
 

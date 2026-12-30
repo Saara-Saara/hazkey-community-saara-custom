@@ -56,6 +56,8 @@ class HazkeyServer: SocketManagerDelegate {
     ///
     /// サーバループはシングルスレッドのため通常のDictionaryで十分である
     private var sessions: [Int32: HazkeyServerState] = [:]
+    /// 最後に要求を処理した時刻
+    private var lastRequestTime = ContinuousClock.now
 
     /// ランタイムディレクトリのパス
     ///
@@ -158,6 +160,8 @@ class HazkeyServer: SocketManagerDelegate {
         NSLog("start listening...")
         socketManager.startListening()
         // プロセス終了処理 (全接続の保留確定を解決してから学習データを保存する)
+        // 切断の通知が無い接続の部分確定も記録する
+        shared?.recordAllNagamochiCompositions()
         let _ = shared?.saveLearningData()
     }
 
@@ -179,6 +183,7 @@ class HazkeyServer: SocketManagerDelegate {
             hazkeyLog("No session for client fd \(clientFd); dropping request.")
             return Data()
         }
+        defer { lastRequestTime = .now }
         // ProtocolHandlerは薄いラッパーで要求ごとに生成され、自身は状態を持たない
         return ProtocolHandler(state: session).processProto(data: data)
     }
@@ -210,6 +215,26 @@ class HazkeyServer: SocketManagerDelegate {
     /// - Returns: 未確定の組成が無ければtrue
     func socketManager(_ manager: SocketManager, canReclaimIdleClient clientFd: Int32) -> Bool {
         sessions[clientFd]?.composingText.value.isEmpty ?? true
+    }
+
+    /// Nagamochiの先読みの予約か、訂正履歴の積み直しが残っているかどうか
+    var hasIdleWork: Bool {
+        shared?.converter.hasReadingReservation == true || canRebuildNagamochiHistory
+    }
+
+    /// 訂正履歴の積み直しが残っていて、打鍵を待たせずに進められるかどうか (入力が止まっている間のみtrueにする)
+    private var canRebuildNagamochiHistory: Bool {
+        shared?.converter.needsNagamochiHistoryRebuild == true && .now - lastRequestTime >= .milliseconds(500)
+    }
+
+    /// 要求が無い間に、次の打鍵に備えた先読みか、訂正履歴の1件の積み直しを実行する
+    func socketManagerDidBecomeIdle() {
+        guard let shared else { return }
+        if shared.converter.hasReadingReservation {
+            shared.prepareReadingState()
+        } else {
+            shared.rebuildNagamochiHistoryStep()
+        }
     }
 
     /// 切断された接続のセッションを破棄して学習データを保存する

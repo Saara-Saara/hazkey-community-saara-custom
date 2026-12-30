@@ -123,6 +123,8 @@ let builtInKeymaps = [
     "Japanese Bracket",
     "Fullwidth Bracket",
     "Halfwidth Bracket",
+    "JIS Kana Fullwidth Period",
+    "JIS Kana Fullwidth Comma",
 ].map { name in
     Hazkey_Config_Keymap.with {
         $0.name = name
@@ -212,7 +214,7 @@ class HazkeyServerConfig {
     /// サーバが設定の保存に先立って登録する
     ///
     /// - Note: テストでは任意の処理に差し替えられる
-    var onBeforeSaveConfig: (() -> Void)?
+    var onBeforeSaveConfig: ((Hazkey_Config_Profile?) -> Void)?
 
     /// サーバ設定を初期化する
     ///
@@ -524,9 +526,9 @@ class HazkeyServerConfig {
 
     /// 既定のプロファイルを生成する
     ///
-    /// 名称はDefaultであり、複数文字の自動変換と最小2文字と予測表示と提案3件と1頁9件と入力履歴を含む
+    /// 名称はDefaultであり、複数文字の自動変換と最小3文字と予測表示と提案10件と1頁10件と入力履歴を含む
     ///
-    /// ホットキー・カーソル非末尾時の補助表示・特殊変換・内蔵キーマップ・ローマ字表・推論上限10の文脈付きCPUニューラル変換を持つ
+    /// ホットキー・常時の補助表示・候補選択のみの数字キー・半角のテンキー入力・特殊変換・内蔵キーマップ・ローマ字表・推論上限8の文脈付きCPUニューラル変換を持つ
     ///
     /// 住所辞書と工学辞書は既定で無効である
     ///
@@ -536,9 +538,10 @@ class HazkeyServerConfig {
         newConf.profileName = "Default"
         newConf.autoConvertMode =
             Hazkey_Config_Profile.AutoConvertMode.autoConvertForMultipleChars
-        newConf.autoConvertMinChars = 2
+        newConf.autoConvertMinChars = 3
         newConf.autoConvertHotkey = "Control+Shift+L"
         newConf.acceptPredictionHotkey = "F5"
+        newConf.unpinCandidateHotkey = "Shift+F5"
         newConf.zenzaiToggleHotkey = "Control+Alt+Z"
         newConf.kanaCycleHotkey = "Muhenkan"
         newConf.undoCommitHotkey = "Control+Alt+U"
@@ -548,14 +551,16 @@ class HazkeyServerConfig {
         newConf.katakanaHalfwidthHotkey = "F8"
         newConf.rawFullwidthHotkey = "F9"
         newConf.rawHalfwidthHotkey = "F10"
-        newConf.auxTextMode = Hazkey_Config_Profile.AuxTextMode.auxTextShowWhenCursorNotAtEnd
+        newConf.fullwidthDirectHotkey = "Shift+Muhenkan"
+        newConf.auxTextMode = Hazkey_Config_Profile.AuxTextMode.auxTextShowAlways
         newConf.suggestionListMode =
             Hazkey_Config_Profile.SuggestionListMode.suggestionListShowPredictiveResults
-        newConf.numSuggestions = 3
+        newConf.numSuggestions = 10
         newConf.useRichSuggestion = false
-        newConf.numCandidatesPerPage = 9
-        newConf.candidateDigitKeyAction = .candidateDigitSelectAndCommit
-        newConf.keypadInputMode = .keypadInputPassthrough
+        newConf.numCandidatesPerPage = 10
+        newConf.candidateDigitKeyAction = .candidateDigitMoveCursor
+        newConf.keypadInputMode = .keypadInputHalfwidth
+        newConf.kanaDigitRowInput = true
         newConf.useRichCandidates = false
         newConf.useInputHistory = true
         newConf.useAddressDictionary = false
@@ -567,6 +572,8 @@ class HazkeyServerConfig {
         newConf.zenzaiCpuTiledMatmul = false
         newConf.zenzaiGpuKeepalive = false
         newConf.zenzaiGpuKeepaliveSeconds = 3
+        newConf.nagamochiCorrectionHistory = true
+        newConf.nagamochiUserDictionaryHistory = true
         newConf.specialConversionMode = Hazkey_Config_Profile.SpecialConversionMode.with {
             $0.commaSeparatedNumber = true
             $0.mailDomain = true
@@ -628,7 +635,7 @@ class HazkeyServerConfig {
         newConf.submodeEntryPointChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         newConf.zenzaiBackendDeviceName = "CPU"
         newConf.zenzaiEnable = true
-        newConf.zenzaiInferLimit = 10
+        newConf.zenzaiInferLimit = 8
         newConf.zenzaiContextualMode = true
         newConf.zenzaiProfile = ""
         return newConf
@@ -678,7 +685,7 @@ class HazkeyServerConfig {
         // 未保存の学習データは旧プロファイルに属したまま残す (ディスクとメモリの状態が食い違わない)
         // 再度設定を適用すると、保存が再試行される
         // 確定待ちの学習も保存の対象に含めるため、保存の前に保留中確定を解決する
-        onBeforeSaveConfig?()
+        onBeforeSaveConfig?(normalizedProfiles.first)
         if let state {
             let commitResult = state.saveLearningData()
             guard commitResult.status == .success else {
@@ -1030,6 +1037,8 @@ class HazkeyServerConfig {
     ///
     /// 欠落した任意項目を既定値で補い、enumと数値範囲を検証する
     ///
+    /// 候補選択中の数字キーとテンキーは、旧設定の動作を変えないため、既定値ではなく従来の動作で補う
+    ///
     /// 補完対象を以下に示す
     /// - 変換方式
     /// - 補助表示
@@ -1040,6 +1049,7 @@ class HazkeyServerConfig {
     /// - 候補表示件数
     /// - 切替ホットキー
     /// - テンキーの入力設定 ([keypad_input_mode])
+    /// - かな入力での候補選択中の数字段 ([kana_digit_row_input])
     /// - 半角カナ
     /// - 拡張絵文字
     /// - [use_address_dictionary]
@@ -1078,13 +1088,16 @@ class HazkeyServerConfig {
         if !normalized.hasNumCandidatesPerPage {
             normalized.numCandidatesPerPage = defaults.numCandidatesPerPage
         }
-        // 未設定[UNSPECIFIED]は従来どおり選択して確定する扱いのため、欠落と同じく既定値で補う
+        // 項目が無い旧設定の動作を変えないため、欠落と未設定[UNSPECIFIED]は既定値ではなく、従来の「選択して確定」で補う
         if !normalized.hasCandidateDigitKeyAction || normalized.candidateDigitKeyAction == .unspecified {
-            normalized.candidateDigitKeyAction = defaults.candidateDigitKeyAction
+            normalized.candidateDigitKeyAction = .candidateDigitSelectAndCommit
         }
-        // 未設定[UNSPECIFIED]は従来どおりテンキーもキーマップに従う扱いのため、欠落と同じく既定値で補う
+        // 数字キーと同じ理由で、従来の「素通り」で補う
         if !normalized.hasKeypadInputMode || normalized.keypadInputMode == .unspecified {
-            normalized.keypadInputMode = defaults.keypadInputMode
+            normalized.keypadInputMode = normalized.keypadInputModeEffective
+        }
+        if !normalized.hasKanaDigitRowInput {
+            normalized.kanaDigitRowInput = defaults.kanaDigitRowInput
         }
         if !normalized.hasZenzaiInferLimit {
             normalized.zenzaiInferLimit = defaults.zenzaiInferLimit
@@ -1119,6 +1132,26 @@ class HazkeyServerConfig {
         }
         if !normalized.hasRawHalfwidthHotkey {
             normalized.rawHalfwidthHotkey = defaults.rawHalfwidthHotkey
+        }
+        // 空文字列は固定の解除の無効化を表すため、フィールドが無い場合だけ既定値で補う
+        if !normalized.hasUnpinCandidateHotkey {
+            normalized.unpinCandidateHotkey = defaults.unpinCandidateHotkey
+        }
+        // 空文字列は全角の直接入力の切替の無効化を表すため、フィールドが無い場合のみ補う
+        // 更新で利用者の割り当てを奪わないよう、他のホットキーが既定値と同じキーの場合は無効にする
+        if !normalized.hasFullwidthDirectHotkey {
+            let assigned = [
+                normalized.autoConvertHotkey, normalized.acceptPredictionHotkey,
+                normalized.unpinCandidateHotkey, normalized.zenzaiToggleHotkey,
+                normalized.deleteLearningHotkey, normalized.kanaCycleHotkey,
+                normalized.undoCommitHotkey,
+                // フォーク独自の直接変換ホットキーも既存割り当てとして数える
+                normalized.hiraganaHotkey, normalized.katakanaFullwidthHotkey,
+                normalized.katakanaHalfwidthHotkey, normalized.rawFullwidthHotkey,
+                normalized.rawHalfwidthHotkey,
+            ]
+            normalized.fullwidthDirectHotkey =
+                assigned.contains(defaults.fullwidthDirectHotkey) ? "" : defaults.fullwidthDirectHotkey
         }
         if !normalized.specialConversionMode.hasHalfwidthKatakana {
             normalized.specialConversionMode.halfwidthKatakana =
@@ -1158,6 +1191,12 @@ class HazkeyServerConfig {
         // 明示した間隔はCPU選択時や無効時も保持する (次にGPUを選んだときに使う)
         if !normalized.hasZenzaiGpuKeepaliveSeconds {
             normalized.zenzaiGpuKeepaliveSeconds = defaults.zenzaiGpuKeepaliveSeconds
+        }
+        if !normalized.hasNagamochiCorrectionHistory {
+            normalized.nagamochiCorrectionHistory = defaults.nagamochiCorrectionHistory
+        }
+        if !normalized.hasNagamochiUserDictionaryHistory {
+            normalized.nagamochiUserDictionaryHistory = defaults.nagamochiUserDictionaryHistory
         }
 
         try validateEnums(normalized)
@@ -1533,7 +1572,9 @@ class HazkeyServerConfig {
                     )),
                 deviceConfig: deviceConfig,
                 // 再帰型モデル (Nagamochi) の訂正履歴は学習データと同じ場所に置く (再帰型でないモデルでは変換エンジンが使わない)
-                correctionHistoryDirectory: memoryDirectory()
+                correctionHistoryDirectory: memoryDirectory(),
+                searchCorrectionCheckpoints: currentProfile.nagamochiCorrectionHistoryEffective,
+                useUserDictionaryHistory: currentProfile.nagamochiUserDictionaryHistoryEffective
             )
         }
     }
@@ -1604,13 +1645,17 @@ class HazkeyServerConfig {
     ///
     /// 内蔵定義と利用者定義TSVを合成し、不明な定義や読み込み失敗は飛ばす
     ///
-    /// - Returns: 合成済みキーマップを返す
-    func loadKeymap() -> Keymap {
+    /// 「JIS Kana」が有効な時は、どのキーマップにも対応が無いカタカナをひらがなへ直す
+    ///
+    /// - Returns: 合成済みキーマップと、JISかな配列のキーの種類ごとの対応表を返す
+    func loadKeymap() -> (keymap: Keymap, jisKanaKeys: JISKanaKeyMap) {
         var maps: Keymap = [:]
+        // 「JIS Kana」の対応が残っている入力文字 (「JIS Kana」が無効ならnil)
+        var jisKanaInputs: Set<Character>?
         outer: for enabledKeymap in currentProfile.enabledKeymaps.reversed() {
             var newKeymapRule: Keymap
             if enabledKeymap.isBuiltIn {
-                switch enabledKeymap.filename {
+                switch enabledKeymap.builtInIdentifier {
                 case "JIS Kana":
                     newKeymapRule = JISKanaMap
                 case "Japanese Symbol":
@@ -1637,6 +1682,10 @@ class HazkeyServerConfig {
                     newKeymapRule = fullwidthBracketMap
                 case "Halfwidth Bracket":
                     newKeymapRule = halfwidthBracketMap
+                case "JIS Kana Fullwidth Period":
+                    newKeymapRule = jisKanaFullwidthPeriodMap
+                case "JIS Kana Fullwidth Comma":
+                    newKeymapRule = jisKanaFullwidthCommaMap
                 default:
                     hazkeyLog("Unknown built-in keymap: \(enabledKeymap.name)")
                     continue outer
@@ -1657,9 +1706,25 @@ class HazkeyServerConfig {
                 }
             }
             maps.merge(newKeymapRule) { (_, second) in second }
+            if enabledKeymap.isJISKana {
+                jisKanaInputs = Set(newKeymapRule.keys)
+            } else {
+                jisKanaInputs?.subtract(newKeymapRule.keys)
+            }
         }
 
-        return maps
+        guard let jisKanaInputs else {
+            return (maps, [:])
+        }
+        // 他のキーマップが決めた文字を変えないよう、残った対応の置き換えと、対応の無い文字の補完に限る
+        var jisKanaKeys = jisKanaKeyOverrides.mapValues { rows in
+            rows.filter { jisKanaInputs.contains($0.key) }
+        }
+        for (key, rows) in jisKanaKeyFallbacks {
+            jisKanaKeys[key] = rows.filter { maps[$0.key] == nil }
+        }
+        maps.merge(katakanaToHiraganaMap) { (first, _) in first }
+        return (maps, jisKanaKeys)
     }
 
     /// 単一ファイル名とサイズを検証し、設定ディレクトリ外の読み込みを拒否する
@@ -1869,6 +1934,21 @@ class HazkeyServerConfig {
     }
 }
 
+/// 組み込みキーマップの識別を提供する
+extension Hazkey_Config_Profile.EnabledKeymap {
+    /// 組み込みキーマップを選ぶ名前である
+    ///
+    /// 設定画面は、接続中のサーバが知らない組み込みキーマップの[filename]を空で保存するため、空の場合は[name]を使用する
+    var builtInIdentifier: String {
+        filename.isEmpty ? name : filename
+    }
+
+    /// 組み込みの「JIS Kana」かどうかである
+    var isJISKana: Bool {
+        isBuiltIn && builtInIdentifier == "JIS Kana"
+    }
+}
+
 /// 設定プロファイルの欠落時実効値を提供する
 ///
 /// 旧設定との互換のため、項目欠落時の代替値を一箇所で定義する
@@ -1943,6 +2023,20 @@ extension Hazkey_Config_Profile {
     /// 旧設定または項目欠落時は既定の無効として扱う
     var zenzaiGpuKeepaliveEffective: Bool {
         hasZenzaiGpuKeepalive ? zenzaiGpuKeepalive : false
+    }
+
+    /// Nagamochiの訂正履歴の設定[nagamochi_correction_history]の実効値である
+    ///
+    /// 旧設定または項目欠落時は既定の有効として扱う
+    var nagamochiCorrectionHistoryEffective: Bool {
+        hasNagamochiCorrectionHistory ? nagamochiCorrectionHistory : true
+    }
+
+    /// Nagamochiでユーザ辞書の語を履歴に加える設定[nagamochi_user_dictionary_history]の実効値である
+    ///
+    /// 旧設定または項目欠落時は既定の有効として扱う
+    var nagamochiUserDictionaryHistoryEffective: Bool {
+        hasNagamochiUserDictionaryHistory ? nagamochiUserDictionaryHistory : true
     }
 
     /// GPUのスリープ防止の間隔[zenzai_gpu_keepalive_seconds]の実効値である

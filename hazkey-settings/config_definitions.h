@@ -401,6 +401,12 @@ struct CheckboxDefaults {
     static constexpr bool ZENZAI_CPU_TILED_MATMUL = false;
     /** @brief ZenzaiのGPUスリープ防止を使用しない既定値 */
     static constexpr bool ZENZAI_GPU_KEEPALIVE = false;
+    /** @brief かな入力で、候補の選択中も数字段でかなを入力する既定値 */
+    static constexpr bool KANA_DIGIT_ROW_INPUT = true;
+    /** @brief Nagamochiの訂正履歴を使用する既定値 */
+    static constexpr bool NAGAMOCHI_CORRECTION_HISTORY = true;
+    /** @brief Nagamochiでユーザ辞書の語を履歴に加える既定値 */
+    static constexpr bool NAGAMOCHI_USER_DICTIONARY_HISTORY = true;
     /** @brief Zenzaiのカスタム重みを使用しない既定値 */
     static constexpr bool USE_ZENZAI_CUSTOM_WEIGHT = false;
     /** @brief 半角カタカナ変換を使用しない既定値 */
@@ -441,13 +447,13 @@ struct CheckboxDefaults {
  */
 struct SpinboxDefaults {
     /** @brief 1ページに表示する予測候補数の既定値 */
-    static constexpr int NUM_SUGGESTIONS = 5;
+    static constexpr int NUM_SUGGESTIONS = 10;
     /** @brief 自動変換を開始する最小文字数の既定値 */
-    static constexpr int AUTO_CONVERT_MIN_CHARS = 2;
+    static constexpr int AUTO_CONVERT_MIN_CHARS = 3;
     /** @brief 1ページに表示する候補数の既定値 */
     static constexpr int NUM_CANDIDATES_PER_PAGE = 10;
     /** @brief Zenzai推論制限の既定値 */
-    static constexpr int ZENZAI_INFERENCE_LIMIT = 10;
+    static constexpr int ZENZAI_INFERENCE_LIMIT = 8;
     /** @brief ZenzaiのGPUスリープ防止を叩く間隔 (秒) の既定値 */
     static constexpr int ZENZAI_GPU_KEEPALIVE_SECONDS = 3;
 };

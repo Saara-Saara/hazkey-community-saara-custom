@@ -185,6 +185,7 @@ HazkeyFrontend::HazkeyFrontend(IBusEngine* engine)
     liveConvert_ = HazkeyState::parseHotkey("", "Control+Shift+L");
     zenzaiToggle_ = HazkeyState::parseHotkey("", "Control+Alt+Z");
     acceptPrediction_ = HazkeyState::parseHotkey("", "F5");
+    unpinCandidate_ = HazkeyState::parseHotkey("", "Shift+F5");
     deleteLearning_ = HazkeyState::parseHotkey("", "Control+D");
     kanaCycle_ = HazkeyState::parseHotkey("", "Muhenkan");
     undoCommit_ = HazkeyState::parseHotkey("", "Control+Alt+U");
@@ -214,8 +215,8 @@ void HazkeyFrontend::retire() {
         return;
     }
     // まず新規受付を止め (全vfuncがretired_を見る)、
-    // 投入済みワーカータスクが終了して投稿済みUI命令 (特にフォーカスアウト時の確定) をエンジンと描画器が有効なうちに実行できるよう、区切られた機会を与える
-    // 排出待ちは投入済みタスクのみを待ち、下の区切られた反復は既に準備済みのソースだけを配送する
+    // エンジンと描画器が有効なうちに、投入済みワーカータスクの完了と投稿済みUI命令の実行を上限付きで待機する
+    // 排出では投入済みタスクのみを待機し、下の反復では準備済みのソースのみを配送する
     retired_ = true;
     {
         std::lock_guard<std::mutex> lock(undoGuard_->mutex);
@@ -250,13 +251,14 @@ void HazkeyFrontend::enqueue(
     auto self = shared_from_this();
     auto state = state_;
     const uint64_t contentEpoch = contentEpoch_.load(std::memory_order_acquire);
+    const uint64_t focusEpoch = state_->focusEpoch();
     ++pendingOps_;
     const hazkey::frontend::SerialTaskExecutor::Token token =
         sharedExecutor().submit([self, state, task = std::move(task),
-                                 contentEpoch]() mutable {
+                                 contentEpoch, focusEpoch]() mutable {
             std::optional<HazkeyState::IngressSnapshot> snapshot;
             bool failed = false;
-            state->setOperationEpoch(contentEpoch);
+            state->setOperationEpoch(contentEpoch, focusEpoch);
             try {
                 task(state);
                 snapshot = state->ingressSnapshot();
@@ -317,10 +319,13 @@ void HazkeyFrontend::clearPendingUndoCandidate(uint64_t undoCandidateSeq) {
     }
 }
 
-void HazkeyFrontend::consumePinKeyUntilRelease(guint keyval, guint keycode,
+void HazkeyFrontend::consumeHotkeyUntilRelease(guint keyval, guint keycode,
                                                guint state) {
-    if ((specListFocused_ || specComposing_) &&
-        HazkeyState::hotkeyMatches(keyval, state, acceptPrediction_)) {
+    // 固定・解除は組成中か候補の選択中のみ、全角の直接入力の切替は未入力時も対象にする
+    if (HazkeyState::hotkeyMatches(keyval, state, fullwidthDirect_) ||
+        ((specListFocused_ || specComposing_) &&
+         (HazkeyState::hotkeyMatches(keyval, state, acceptPrediction_) ||
+          HazkeyState::hotkeyMatches(keyval, state, unpinCandidate_)))) {
         keyConsumed_ = true;
         consumedKeyval_ = keyval;
         consumedKeycode_ = keycode;
@@ -415,7 +420,7 @@ void HazkeyFrontend::dispatchHeldKeyEvent(guint keyval, guint keycode,
             undoReleasePending_ = false;
         }
     } else if (!isRelease) {
-        consumePinKeyUntilRelease(keyval, keycode, state);
+        consumeHotkeyUntilRelease(keyval, keycode, state);
     }
     enqueueKeyOp(keyval, keycode, state, /*consume=*/TRUE, gateCheck,
                  undoCandidateSeq, boundaryEpoch);
@@ -431,6 +436,7 @@ void HazkeyFrontend::enqueueKeyOp(
     const uint64_t contentEpoch = contentEpoch_.load(std::memory_order_acquire);
     const uint64_t boundaryEpoch =
         acceptedBoundaryEpoch.value_or(currentUndoBoundaryEpoch());
+    const uint64_t focusEpoch = state_->focusEpoch();
     if (gateCheck) {
         generation = gate_.beginCheck();
         gatedKind_ = HazkeyState::SurroundingGateKind::None;
@@ -445,12 +451,13 @@ void HazkeyFrontend::enqueueKeyOp(
     const hazkey::frontend::SerialTaskExecutor::Token token =
         sharedExecutor().submit(
             [self, logic, ui, keyval, keycode, state, consume, gateCheck,
-             generation, contentEpoch, boundaryEpoch, undoCandidateSeq] {
+             generation, contentEpoch, boundaryEpoch, focusEpoch,
+             undoCandidateSeq] {
                 HazkeyState::KeyEventOutcome outcome;
                 gboolean handled = FALSE;
                 bool failed = false;
                 std::optional<HazkeyState::IngressSnapshot> snapshot;
-                logic->setOperationEpoch(contentEpoch);
+                logic->setOperationEpoch(contentEpoch, focusEpoch);
                 try {
                     const bool contentIsCurrent =
                         contentEpoch == self->contentEpoch_.load(
@@ -484,8 +491,8 @@ void HazkeyFrontend::enqueueKeyOp(
                 hazkey::frontend::postToMainLoop(
                     [self, logic, ui, snapshot = std::move(snapshot), handled,
                      outcome, consume, keyval, keycode, state, gateCheck,
-                     generation, contentEpoch, boundaryEpoch, undoCandidateSeq,
-                     failed] {
+                     generation, contentEpoch, boundaryEpoch, focusEpoch,
+                     undoCandidateSeq, failed] {
                         const bool contentIsCurrent =
                             contentEpoch == self->contentEpoch_.load(
                                                 std::memory_order_acquire);
@@ -516,11 +523,11 @@ void HazkeyFrontend::enqueueKeyOp(
                         if (self->pendingOps_ > 0) {
                             --self->pendingOps_;
                         }
-                        const bool pinApplied = !failed && contentIsCurrent &&
-                                                outcome.pinKeyHandled &&
-                                                undoCandidateSeq != 0;
-                        if (undoApplied || pinApplied) {
-                            // 確定取消か候補の固定・解除を処理したときだけ同一物理キーの待機中リピート・解放を破棄し抑止へ移す
+                        const bool hotkeyApplied = !failed && contentIsCurrent &&
+                                                   outcome.consumeUntilRelease &&
+                                                   undoCandidateSeq != 0;
+                        if (undoApplied || hotkeyApplied) {
+                            // 確定取消か押下1回のみ働くホットキーを処理した時のみ同一物理キーの待機中リピート・解放を破棄し抑止へ移す
                             self->gate_.discardUndoRepeats(undoCandidateSeq);
                             self->activateConsumedUndoKeyIfPending(
                                 undoCandidateSeq);
@@ -560,6 +567,7 @@ void HazkeyFrontend::enqueueKeyOp(
                             !outcome.undoAbortedAfterRpc &&
                             !staleUndoBoundary && !self->retired_ &&
                             contentIsCurrent &&
+                            focusEpoch == logic->focusEpoch() &&
                             shouldForwardUnhandledKey(
                                 (state & IBUS_RELEASE_MASK) != 0, keyval,
                                 self->forwardedPressKeyvals_)) {
@@ -672,6 +680,7 @@ void HazkeyFrontend::resolveSurroundingGate(bool surroundingArrived) {
     if (kind == HazkeyState::SurroundingGateKind::UndoCommit) {
         // 確定取消の再評価が完了して成否が確定するまで、後続キーと同一物理キーのリピートを保持する
         const uint64_t resolveGen = gate_.beginResolve();
+        const uint64_t focusEpoch = state_->focusEpoch();
         auto self = shared_from_this();
         auto logic = state_;
         auto ui = ui_;
@@ -679,13 +688,14 @@ void HazkeyFrontend::resolveSurroundingGate(bool surroundingArrived) {
         const hazkey::frontend::SerialTaskExecutor::Token token =
             sharedExecutor().submit([self, logic, ui, keyval, keycode, state,
                                      surroundingArrived, contentEpoch,
-                                     boundaryEpoch, undoSeq, resolveGen] {
+                                     boundaryEpoch, focusEpoch, undoSeq,
+                                     resolveGen] {
                 gboolean handled = FALSE;
                 uint64_t undoApplyId = 0;
                 bool undoAbortedAfterRpc = false;
                 bool failed = false;
                 std::optional<HazkeyState::IngressSnapshot> snapshot;
-                logic->setOperationEpoch(contentEpoch);
+                logic->setOperationEpoch(contentEpoch, focusEpoch);
                 try {
                     if (contentEpoch ==
                         self->contentEpoch_.load(std::memory_order_acquire)) {
@@ -790,12 +800,12 @@ void HazkeyFrontend::resolveSurroundingGate(bool surroundingArrived) {
     gate_.resolve();
     // 再開する最初の入力は必ず組成を開くため、保持していた後続キーを組成中として扱う
     specComposing_ = true;
-    enqueue([this, keyval, state, surroundingArrived, contentEpoch](
+    enqueue([this, keyval, keycode, state, surroundingArrived, contentEpoch](
                 const std::shared_ptr<HazkeyState>& s) {
         if (contentEpoch != contentEpoch_.load(std::memory_order_acquire)) {
             return;
         }
-        s->resumeGatedInput(keyval, state, surroundingArrived);
+        s->resumeGatedInput(keyval, keycode, state, surroundingArrived);
     });
     gate_.flush();
 }
@@ -986,8 +996,10 @@ void HazkeyFrontend::applyIngress(
     liveConvert_ = snapshot.liveConvert;
     zenzaiToggle_ = snapshot.zenzaiToggle;
     acceptPrediction_ = snapshot.acceptPrediction;
+    unpinCandidate_ = snapshot.unpinCandidate;
     deleteLearning_ = snapshot.deleteLearning;
     kanaCycle_ = snapshot.kanaCycle;
+    fullwidthDirect_ = snapshot.fullwidthDirect;
     undoCommit_ = snapshot.undoCommit;
     specHasPendingUndo_ = snapshot.hasPendingUndo;
     keypadInputMode_ = snapshot.keypadInputMode;
@@ -1001,8 +1013,10 @@ void HazkeyFrontend::clearIngressAfterWorkerFailure() {
     liveConvert_ = HazkeyState::parseHotkey("", "Control+Shift+L");
     zenzaiToggle_ = HazkeyState::parseHotkey("", "Control+Alt+Z");
     acceptPrediction_ = HazkeyState::parseHotkey("", "F5");
+    unpinCandidate_ = HazkeyState::parseHotkey("", "Shift+F5");
     deleteLearning_ = HazkeyState::parseHotkey("", "Control+D");
     kanaCycle_ = HazkeyState::parseHotkey("", "Muhenkan");
+    fullwidthDirect_ = {};
     undoCommit_ = HazkeyState::parseHotkey("", "Control+Alt+U");
     specHasPendingUndo_ = false;
     keypadInputMode_ = hazkey::config::Profile::KEYPAD_INPUT_PASSTHROUGH;
@@ -1021,7 +1035,8 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
     // 全体ホットキーは他より先に照合する
     // HazkeyState::processKeyEvent()と全く同じである
     if (HazkeyState::hotkeyMatches(keyval, state, in.liveConvert) ||
-        HazkeyState::hotkeyMatches(keyval, state, in.zenzaiToggle)) {
+        HazkeyState::hotkeyMatches(keyval, state, in.zenzaiToggle) ||
+        HazkeyState::hotkeyMatches(keyval, state, in.fullwidthDirect)) {
         return TRUE;
     }
 
@@ -1035,6 +1050,7 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
 
     if (in.listFocused) {
         if (HazkeyState::hotkeyMatches(keyval, state, in.acceptPrediction) ||
+            HazkeyState::hotkeyMatches(keyval, state, in.unpinCandidate) ||
             HazkeyState::hotkeyMatches(keyval, state, in.deleteLearning) ||
             HazkeyState::hotkeyMatches(keyval, state, in.kanaCycle)) {
             return TRUE;
@@ -1079,6 +1095,7 @@ gboolean HazkeyFrontend::decideConsumeKey(guint keyval, guint state,
 
     if (in.composing) {
         if (HazkeyState::hotkeyMatches(keyval, state, in.acceptPrediction) ||
+            HazkeyState::hotkeyMatches(keyval, state, in.unpinCandidate) ||
             HazkeyState::isAltDigitKey(keyval, state) ||
             HazkeyState::isDirectConversionShortcut(keyval, state) ||
             HazkeyState::isCtrlBackSpaceAlias(keyval, state) ||
@@ -1257,8 +1274,10 @@ gboolean HazkeyFrontend::processKeyEvent(guint keyval, guint keycode,
     in.liveConvert = liveConvert_;
     in.zenzaiToggle = zenzaiToggle_;
     in.acceptPrediction = acceptPrediction_;
+    in.unpinCandidate = unpinCandidate_;
     in.deleteLearning = deleteLearning_;
     in.kanaCycle = kanaCycle_;
+    in.fullwidthDirect = fullwidthDirect_;
     in.undoCommit = undoCommit_;
     in.hasPendingUndo = specHasPendingUndo_;
     in.keypadInputMode = keypadInputMode_;
@@ -1268,7 +1287,7 @@ gboolean HazkeyFrontend::processKeyEvent(guint keyval, guint keycode,
         forwardedPressKeyvals_.insert(keyval);
         clearPendingUndoCandidate(undoCandidateSeq);
     } else {
-        consumePinKeyUntilRelease(keyval, keycode, state);
+        consumeHotkeyUntilRelease(keyval, keycode, state);
     }
     enqueueKeyOp(keyval, keycode, state, consume,
                  consume && gateCheck,
@@ -1288,6 +1307,7 @@ void HazkeyFrontend::focusIn() {
 
 void HazkeyFrontend::focusOut() {
     if (retired_) return;
+    state_->advanceFocusEpoch();
     advanceUndoGuardBoundary();
     abortSurroundingGate();
     // secureInput_は保持する: ibus-daemonは同じ値のContentTypeを再送しないため、
@@ -1326,6 +1346,7 @@ void HazkeyFrontend::enable() {
 
 void HazkeyFrontend::disable() {
     if (retired_) return;
+    state_->advanceFocusEpoch();
     advanceUndoGuardBoundary();
     abortSurroundingGate();
     specComposing_ = false;

@@ -32,14 +32,16 @@ final class ConfigValidationTests: XCTestCase {
         let normalized = try HazkeyServerConfig.normalizeProfile(profile)
 
         XCTAssertEqual(normalized.autoConvertMode, .autoConvertForMultipleChars)
-        XCTAssertEqual(normalized.autoConvertMinChars, 2)
-        XCTAssertEqual(normalized.numSuggestions, 3)
-        XCTAssertEqual(normalized.numCandidatesPerPage, 9)
-        XCTAssertEqual(normalized.zenzaiInferLimit, 10)
+        XCTAssertEqual(normalized.autoConvertMinChars, 3)
+        XCTAssertEqual(normalized.numSuggestions, 10)
+        XCTAssertEqual(normalized.numCandidatesPerPage, 10)
+        XCTAssertEqual(normalized.zenzaiInferLimit, 8)
         XCTAssertTrue(normalized.hasZenzaiGpuKeepalive)
         XCTAssertFalse(normalized.zenzaiGpuKeepalive)
         XCTAssertTrue(normalized.hasZenzaiGpuKeepaliveSeconds)
         XCTAssertEqual(normalized.zenzaiGpuKeepaliveSeconds, 3)
+        XCTAssertTrue(normalized.nagamochiCorrectionHistory)
+        XCTAssertTrue(normalized.nagamochiUserDictionaryHistory)
     }
 
     /// 半角かな候補のconverterオプションは明示的なプロファイル設定を保持する
@@ -438,6 +440,16 @@ final class ConfigValidationTests: XCTestCase {
                 { XCTAssertTrue($0.zenzaiCpuTiledMatmulEffective) }
             ),
             (
+                "missing kanaDigitRowInput",
+                { $0.clearKanaDigitRowInput() },
+                { XCTAssertTrue($0.hasKanaDigitRowInput && $0.kanaDigitRowInput) }
+            ),
+            (
+                "disabled kanaDigitRowInput",
+                { $0.kanaDigitRowInput = false },
+                { XCTAssertFalse($0.kanaDigitRowInput) }
+            ),
+            (
                 "missing candidateDigitKeyAction",
                 { $0.clearCandidateDigitKeyAction() },
                 {
@@ -587,12 +599,59 @@ final class ConfigValidationTests: XCTestCase {
                 { $0.clearRawHalfwidthHotkey() },
                 { XCTAssertEqual($0.rawHalfwidthHotkey, "F10") }
             ),
+            (
+                "missing fullwidthDirectHotkey",
+                { $0.clearFullwidthDirectHotkey() },
+                { XCTAssertEqual($0.fullwidthDirectHotkey, "Shift+Muhenkan") }
+            ),
+            (
+                "empty fullwidthDirectHotkey",
+                { $0.fullwidthDirectHotkey = "" },
+                {
+                    XCTAssertTrue($0.hasFullwidthDirectHotkey)
+                    XCTAssertEqual($0.fullwidthDirectHotkey, "")
+                }
+            ),
+            (
+                "missing unpinCandidateHotkey",
+                { $0.clearUnpinCandidateHotkey() },
+                { XCTAssertEqual($0.unpinCandidateHotkey, "Shift+F5") }
+            ),
+            (
+                "empty unpinCandidateHotkey",
+                { $0.unpinCandidateHotkey = "" },
+                {
+                    XCTAssertTrue($0.hasUnpinCandidateHotkey)
+                    XCTAssertEqual($0.unpinCandidateHotkey, "")
+                }
+            ),
         ]
         for row in rows {
             var profile = HazkeyServerConfig.genDefaultConfig()
             row.mutate(&profile)
             let normalized = try HazkeyServerConfig.normalizeProfile(profile)
             row.verify(normalized)
+        }
+    }
+
+    /// 全角の直接入力の項目が無い設定で、既存のホットキーが[Shift] + [無変換]の場合は無効にする
+    func testNormalizeProfileDoesNotTakeOverAssignedFullwidthDirectKey() throws {
+        let assignments: [(name: String, assign: (inout Hazkey_Config_Profile) -> Void)] = [
+            ("autoConvert", { $0.autoConvertHotkey = "Shift+Muhenkan" }),
+            ("acceptPrediction", { $0.acceptPredictionHotkey = "Shift+Muhenkan" }),
+            ("unpinCandidate", { $0.unpinCandidateHotkey = "Shift+Muhenkan" }),
+            ("zenzaiToggle", { $0.zenzaiToggleHotkey = "Shift+Muhenkan" }),
+            ("deleteLearning", { $0.deleteLearningHotkey = "Shift+Muhenkan" }),
+            ("kanaCycle", { $0.kanaCycleHotkey = "Shift+Muhenkan" }),
+            ("undoCommit", { $0.undoCommitHotkey = "Shift+Muhenkan" }),
+        ]
+        for row in assignments {
+            var profile = HazkeyServerConfig.genDefaultConfig()
+            profile.clearFullwidthDirectHotkey()
+            row.assign(&profile)
+            let normalized = try HazkeyServerConfig.normalizeProfile(profile)
+            XCTAssertTrue(normalized.hasFullwidthDirectHotkey, row.name)
+            XCTAssertEqual(normalized.fullwidthDirectHotkey, "", row.name)
         }
     }
 
@@ -686,7 +745,7 @@ final class ConfigValidationTests: XCTestCase {
         }
     }
 
-    /// 新規フィールドを持たない旧config.jsonは例外なく読み込め、既定値へ縮退する
+    /// 新規フィールドを持たない旧config.jsonは例外なく読み込め、既定値または従来の動作へ縮退する
     func testDecodingLegacyConfigAppliesFallbackDefaults() throws {
         let rows: [(name: String, json: String, verify: (Hazkey_Config_Profile) -> Void)] = [
             (

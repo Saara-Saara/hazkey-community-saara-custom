@@ -323,11 +323,11 @@
                   </size>
                  </property>
                  <property name="text">
-                  <string>Pin / unpin candidate hotkey</string>
+                  <string>Pin candidate hotkey</string>
                  </property>
                  <property name="toolTip">
                   <string>Pins the selected candidate, or the displayed conversion result if none is selected.
-Press again without selecting a candidate to unpin it.
+Press again after typing more to extend the pinned range.
 Only works while neural conversion is enabled.</string>
                  </property>
                 </widget>
@@ -336,12 +336,42 @@ Only works while neural conversion is enabled.</string>
                 <widget class="QKeySequenceEdit" name="acceptPredictionHotkey">
                  <property name="toolTip">
                   <string>Pins the selected candidate, or the displayed conversion result if none is selected.
-Press again without selecting a candidate to unpin it.
+Press again after typing more to extend the pinned range.
 Only works while neural conversion is enabled.</string>
                  </property>
                 </widget>
                </item>
                <item row="8" column="0">
+                <widget class="QLabel" name="unpinCandidateHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Unpin candidate hotkey</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Unpins the most recently pinned part, one step at a time.
+Clear the field to disable it.
+Only works while neural conversion is enabled.</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="8" column="1">
+                <widget class="QKeySequenceEdit" name="unpinCandidateHotkey">
+                 <property name="toolTip">
+                  <string>Unpins the most recently pinned part, one step at a time.
+Clear the field to disable it.
+Only works while neural conversion is enabled.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="9" column="0">
                 <widget class="QLabel" name="kanaCycleHotkeyLabel">
                  <property name="minimumSize">
                   <size>
@@ -354,7 +384,7 @@ Only works while neural conversion is enabled.</string>
                  </property>
                 </widget>
                </item>
-               <item row="8" column="1">
+               <item row="9" column="1">
                 <widget class="QKeySequenceEdit" name="kanaCycleHotkey">
                  <property name="toolTip">
                   <string>While composing, converts the whole text to full-width katakana, half-width katakana and hiragana in turn.
@@ -365,7 +395,31 @@ Clear the field to disable it.</string>
                  </property>
                 </widget>
                </item>
-               <item row="9" column="0">
+               <item row="10" column="0">
+                <widget class="QLabel" name="fullwidthDirectHotkeyLabel">
+                 <property name="minimumSize">
+                  <size>
+                   <width>200</width>
+                   <height>0</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>Fullwidth direct input hotkey</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="10" column="1">
+                <widget class="QKeySequenceEdit" name="fullwidthDirectHotkey">
+                 <property name="toolTip">
+                  <string>Switches between kana input and fullwidth direct input, which enters letters, digits and symbols as fullwidth characters.
+Clear the field to disable it.</string>
+                 </property>
+                 <property name="clearButtonEnabled">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+               <item row="11" column="0">
                 <widget class="QLabel" name="undoCommitHotkeyLabel">
                  <property name="minimumSize">
                   <size>
@@ -378,7 +432,7 @@ Clear the field to disable it.</string>
                  </property>
                 </widget>
                </item>
-               <item row="9" column="1">
+               <item row="11" column="1">
                 <widget class="QKeySequenceEdit" name="undoCommitHotkey">
                  <property name="toolTip">
                   <string>Undoes the last full commit and restores the composing text without learning it.
@@ -643,6 +697,17 @@ Number keys on the numeric keypad are included.</string>
                  <string>Move cursor only (commit with Enter)</string>
                 </property>
                </item>
+              </widget>
+             </item>
+             <item row="2" column="0" colspan="2">
+              <widget class="QCheckBox" name="kanaDigitRowInput">
+               <property name="toolTip">
+                <string>When checked, the number row commits the selected candidate and continues typing kana.
+To select a candidate by number, use Alt + 1-9 or the numeric keypad.</string>
+               </property>
+               <property name="text">
+                <string>Type kana with the number row while selecting a candidate (Kana mode)</string>
+               </property>
               </widget>
              </item>
             </layout>
@@ -2566,7 +2631,47 @@ Always enabled when the GGML_VK_KEEPALIVE environment variable is set to a posit
                 <item row="15" column="1">
                  <widget class="QKeySequenceEdit" name="zenzaiToggleHotkey"/>
                </item>
-                <item row="16" column="0" colspan="2">
+                <item row="16" column="0">
+                 <widget class="QLabel" name="nagamochiCorrectionHistoryLabel">
+                  <property name="text">
+                   <string>Use Nagamochi correction history</string>
+                  </property>
+                  <property name="toolTip">
+                   <string>Records conversions committed after choosing another candidate, and uses them when the same reading is converted again.
+Works only with Nagamochi models, and follows the input history settings.
+Turning it off keeps the saved history.</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="16" column="1">
+                 <widget class="QCheckBox" name="nagamochiCorrectionHistory">
+                  <property name="toolTip">
+                   <string>Records conversions committed after choosing another candidate, and uses them when the same reading is converted again.
+Works only with Nagamochi models, and follows the input history settings.
+Turning it off keeps the saved history.</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="17" column="0">
+                 <widget class="QLabel" name="nagamochiUserDictionaryHistoryLabel">
+                  <property name="text">
+                   <string>Add user dictionary words to the history with Nagamochi</string>
+                  </property>
+                  <property name="toolTip">
+                   <string>Passes user dictionary words contained in the input to the model as history when converting.
+Works only with Nagamochi models, and only while input history is used.</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="17" column="1">
+                 <widget class="QCheckBox" name="nagamochiUserDictionaryHistory">
+                  <property name="toolTip">
+                   <string>Passes user dictionary words contained in the input to the model as history when converting.
+Works only with Nagamochi models, and only while input history is used.</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="18" column="0" colspan="2">
                 <widget class="QPushButton" name="manageZenzaiModels">
                 <property name="text">
                  <string>Manage neural conversion models</string>

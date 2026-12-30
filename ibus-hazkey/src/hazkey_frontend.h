@@ -145,9 +145,11 @@ class HazkeyFrontend : public std::enable_shared_from_this<HazkeyFrontend> {
         bool profileLoaded = false;                  ///< サーバプロファイルを読込済みならtrue
         HazkeyState::HotkeySpec liveConvert{};       ///< ライブ変換トグルのホットキー
         HazkeyState::HotkeySpec zenzaiToggle{};      ///< Zenzaiトグルのホットキー
-        HazkeyState::HotkeySpec acceptPrediction{};  ///< 候補の固定・解除のホットキー
+        HazkeyState::HotkeySpec acceptPrediction{};  ///< 候補の固定のホットキー
+        HazkeyState::HotkeySpec unpinCandidate{};    ///< 候補の固定の解除のホットキー
         HazkeyState::HotkeySpec deleteLearning{};    ///< 学習削除のホットキー
         HazkeyState::HotkeySpec kanaCycle{};         ///< カナ種切替のホットキー
+        HazkeyState::HotkeySpec fullwidthDirect{};   ///< 全角の直接入力の切替ホットキー
         HazkeyState::HotkeySpec undoCommit{};        ///< 確定取消のホットキー
         bool hasPendingUndo = false;                 ///< 直前全確定の取消窓を保持中か
         hazkey::config::Profile::KeypadInputMode keypadInputMode =
@@ -420,7 +422,7 @@ class HazkeyFrontend : public std::enable_shared_from_this<HazkeyFrontend> {
      */
     void clearPendingUndoCandidate(uint64_t undoCandidateSeq);
     /**
-     * @brief 固定・解除のキーとして処理される押下なら、解放までのリピートを消費する
+     * @brief 押下1回のみ働くホットキー (候補の固定・解除、全角の直接入力の切替) の押下なら、解放までのリピートを消費する
      *
      * 未処理操作が無く、同期判定の状態がワーカーと一致している場合のみ呼ぶ
      *
@@ -428,8 +430,8 @@ class HazkeyFrontend : public std::enable_shared_from_this<HazkeyFrontend> {
      * @param keycode 押下された物理キーコード
      * @param state 修飾子を含むイベント状態
      */
-    void consumePinKeyUntilRelease(guint keyval, guint keycode, guint state);
-    /** @brief 確定取消・固定キーの解放・リピート抑止状態を初期化する */
+    void consumeHotkeyUntilRelease(guint keyval, guint keycode, guint state);
+    /** @brief 確定取消と押下1回のみ働くホットキーの解放・リピート抑止状態を初期化する */
     void clearConsumedUndoKey();
     /**
      * @brief 確定取消ガードの境界世代を進めて取消窓を捨てる
@@ -495,9 +497,11 @@ class HazkeyFrontend : public std::enable_shared_from_this<HazkeyFrontend> {
     bool profileLoaded_ = false;                  ///< サーバプロファイルの読込済み状態
     HazkeyState::HotkeySpec liveConvert_{};       ///< 取込中のライブ変換ホットキー
     HazkeyState::HotkeySpec zenzaiToggle_{};      ///< 取込中のZenzaiトグルホットキー
-    HazkeyState::HotkeySpec acceptPrediction_{};  ///< 取込中の候補の固定・解除ホットキー
+    HazkeyState::HotkeySpec acceptPrediction_{};  ///< 取込中の候補の固定ホットキー
+    HazkeyState::HotkeySpec unpinCandidate_{};    ///< 取込中の候補の固定の解除ホットキー
     HazkeyState::HotkeySpec deleteLearning_{};    ///< 取込中の学習削除ホットキー
     HazkeyState::HotkeySpec kanaCycle_{};         ///< 取込中のカナ種切替ホットキー
+    HazkeyState::HotkeySpec fullwidthDirect_{};   ///< 取込中の全角の直接入力の切替ホットキー
     HazkeyState::HotkeySpec undoCommit_{};        ///< 取込中の確定取消ホットキー
     bool specHasPendingUndo_ = false;             ///< 取込中の確定取消窓の保持状態
     hazkey::config::Profile::KeypadInputMode keypadInputMode_ = hazkey::config::Profile::KEYPAD_INPUT_PASSTHROUGH;  ///< 取込中のテンキーの入力方法

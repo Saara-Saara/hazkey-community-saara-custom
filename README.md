@@ -24,7 +24,7 @@ Qwen3ベースの**Jinen v2**モデルおよびRWKV-7ベースの**Nagamochi**�
 
 Fcitx 5フロントエンド (fcitx5-hazkey-community) およびIBusフロントエンド (ibus-hazkey-community) を同梱します。  
 
-本リポジトリは、[7ka-Hiira/hazkey](https://github.com/7ka-Hiira/hazkey)をベースにしたものであり、現在のバージョンは**v0.2.53**です。  
+本リポジトリは、[7ka-Hiira/hazkey](https://github.com/7ka-Hiira/hazkey)をベースにしたものであり、現在のバージョンは**v0.2.55**です。  
 
 > [!NOTE]  
 > **上流版 (Hazkey公式) の情報**  
@@ -111,12 +111,14 @@ Hazkey Communityで追加された独自の機能・改善の概要です。
 | **文節境界調整** | `[Shift] + [Left]` / `[Shift] + [Right]` | - | 変換中に文節の境界を調整 |
 | **入力中のカーソル移動** | `[Left]` / `[Right]` | - | ライブ変換中は変換表示を一時停止して、読み (ひらがな) の任意の位置で挿入・削除<br>末尾へ戻ると、変換表示に復帰 |
 | **ライブ変換トグル** | `[Ctrl] + [Shift] + [L]` | - | ライブ変換のON / OFFを即座に切替 |
-| **候補の固定 / 解除** | `[F5]` | - | 表示中の変換結果または選択中の候補を、先頭に固定して続きを入力<br>固定中に候補を選択せずに押下すると解除<br>ニューラル変換が有効な時のみ使用可能<br><br>(詳細は、[docs/features.md](./docs/features.md#候補の固定--解除)を参照) |
+| **候補の固定 / 解除** | `[F5]` / `[Shift] + [F5]` | - | 表示中の変換結果または選択中の候補を、先頭に固定して続きを入力<br>`[F5]`を押下するたびに固定の範囲を後ろへ延長<br>`[Shift] + [F5]`で最後に固定した段から1段ずつ解除<br>ニューラル変換が有効な時のみ使用可能<br><br>(詳細は、[docs/features.md](./docs/features.md#候補の固定--解除)を参照) |
 | **カナ種切替** | `[無変換]` | - | 入力中の文字列全体を、全角カタカナ→半角カタカナ→ひらがなの順に切替 |
+| **全角の直接入力** | `[Shift] + [無変換]` | - | 英数字・記号を全角で直接入力<br>設定画面の[UI]タブの[全角の直接入力ホットキー]で変更・無効化可能<br><br>(詳細は、[docs/features.md](./docs/features.md#全角の直接入力)を参照) |
 | **確定取消** | `[Ctrl] + [Alt] + [U]` | - | `[Enter]`または候補選択による直前の全確定1回分を取り消し、学習せずに確定前の入力状態へ復元<br>(Fcitx 5・IBus対応、周辺テキストの取得・削除および照合が成立するアプリケーションのみ)<br>ターミナルやChromium系ブラウザ (Edge・Vivaldi等) では使用できません<br><br>(詳細は、[docs/features.md](./docs/features.md#確定取消)を参照) |
 | **誤字の訂正候補** | - | `OFF` | 打ち間違いを訂正した読みの変換候補を提示 |
-| **候補ウィンドウのマウス選択** | マウスクリック | - | 変換候補をマウスクリックで選択 |
-| **テンキー入力設定** | - | `直接入力` | テンキーの数字・記号を直接入力 (デフォルト) にするか、半角または全角でIME入力するかを切替<br>設定画面の[UI]タブの[テンキー]で設定<br><br>(詳細は、[docs/features.md](./docs/features.md#テンキー入力設定)を参照) |
+| **候補ウィンドウのマウス選択** | マウスクリック | - | 変換候補をマウスクリックで選択<br>確定は`[Enter]`、または、続きの入力で行う |
+| **かな入力** | - | `OFF` | キーボードの刻印どおりに、かなを直接入力<br>設定画面の[入力スタイル]タブの[入力方式]で[JISかな]を選択<br><br>(詳細は、[docs/features.md](./docs/features.md#かな入力)を参照) |
+| **テンキー入力設定** | - | `半角` | テンキーの数字・記号を半角 (デフォルト) または全角でIME入力するか、直接入力にするかを切替<br>設定画面の[UI]タブの[テンキー]で設定<br><br>(詳細は、[docs/features.md](./docs/features.md#テンキー入力設定)を参照) |
 
 ### 辞書
 
@@ -141,8 +143,8 @@ Hazkey Communityで追加された独自の機能・改善の概要です。
 
 | 機能 | 概要 |
 |:---|:---|
-| **ニューラル変換設定の拡充** | プロファイル指定、カスタムGGUFモデル、モデル管理GUI、右文脈、アラインメント区切り等 |
-| **複数モデルに対応 (zenz / Nagamochi / jinen-v2)** | 標準のzenz系列に加え、Qwen3ベースのjinen-v2 (small / xsmall) とRWKV-7ベースのNagamochi (Stage1 / Stage2) に対応 |
+| **ニューラル変換設定の拡充** | プロファイル指定、カスタムGGUFモデル、モデル管理GUI、右文脈、アラインメント区切り、Nagamochiの訂正履歴等 |
+| **複数モデルに対応 (zenz / Nagamochi / jinen-v2)** | 標準のzenz系列に加え、Qwen3ベースのjinen-v2 (small / xsmall) とRWKV-7ベースのNagamochi (Stage2) に対応 |
 | **事前ウォームアップ** | サーバ起動時・設定適用後にモデルを事前ロードし、初回入力の待ち時間を解消 |
 | **GPUのスリープ防止** | スリープするGPUを一定間隔で起こし、打鍵し始めの最初の変換のカクつきを防ぐ<br>(デフォルトはOFF) |
 
@@ -443,15 +445,16 @@ Zenzai / jinen-v2 / Nagamochiのモデル選択・有効化手順・Vulkanドラ
 ### Nagamochiモデル
 
 Nagamochiは、[Miwa-Keita](https://huggingface.co/Miwa-Keita)氏が公開する**RWKV-7**ベースの日本語変換モデルです。  
-設定画面の[AI]タブにある[ニューラル変換モデルの管理]から、Stage1とStage2 (約79[MB]) をダウンロードして使用できます。  
+設定画面の[AI]タブにある[ニューラル変換モデルの管理]から、Stage2 (約79[MB]) をダウンロードして使用できます。  
 
 - **使い方はzenzと同じ**  
   入力形式はzenz-v3と同様に、話題・文体・好みの条件付け、右文脈、アラインメント区切りに対応します。  
-- **訂正履歴を記録して使用する**  
-  入力履歴の学習が有効な時は、変換候補を選び直して確定した記録をモデルの内部状態として保存し、次に同じ読みを変換する時に使用します。  
-  保存量はモデルごとに最大256件 (1件あたり約2.4[MB]) で、[すべての入力履歴を削除]で消去できます。  
+- **訂正履歴を使用する**  
+  学習が有効な時は、変換候補を選び直して確定した内容を記録し、同じ読みの語を含む変換の時に使用します。  
+  [AI]タブの[Nagamochiの訂正履歴を使用]と[Nagamochiでユーザ辞書の語を履歴に加える]で切り替えられます。どちらもデフォルトはONです。  
+  保存量はモデルごとに最大256件 (1件あたり約0.34[MB]) で、[すべての入力履歴を削除]で消去できます。  
 - **選び方**  
-  現在、Nagamochiを使用する場合は、文脈なしの変換で精度が高い**nagamochi-v1-stage1**を推奨します。  
+  モデルの一覧から選べるNagamochiは、**nagamochi-v1-stage2**のみです。  
   全体の推奨は、精度と速度の両面から**zenz-v3.2-small**のままです。  
   (Nagamochiはライブ変換での1文字ごとの変換に約2倍の時間が掛かります)  
 
@@ -579,7 +582,7 @@ python3 hazkey-server/benchmark/neural_benchmark.py cpu-decode --bench build/bin
 | [ensan-hcl/azooKey](https://github.com/ensan-hcl/azooKey) | 動詞活用エンジンの移植元 |
 | [Miwa-Keita/zenz-v3.2-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf) / [zenz-v3.2-xsmall-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf) / [zenz-v3.1-small-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf) / [zenz-v3.5-xsmall-gguf](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf) | ニューラル変換モデル (GGUF、zenz系) |
 | [togatogah/jinen-v2-small.gguf](https://huggingface.co/togatogah/jinen-v2-small.gguf) / [jinen-v2-xsmall.gguf](https://huggingface.co/togatogah/jinen-v2-xsmall.gguf) | ニューラル変換モデル (GGUF、Qwen3ベース、CC-BY-SA-4.0) |
-| [Miwa-Keita/nagamochi-v1-stage1-gguf](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage1-gguf) / [nagamochi-v1-stage2-gguf](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2-gguf) | ニューラル変換モデル (GGUF、RWKV-7ベース、Apache-2.0。トークナイザはCC-BY-SA-4.0) |
+| [Miwa-Keita/nagamochi-v1-stage2-gguf](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2-gguf) | ニューラル変換モデル (GGUF、RWKV-7ベース、Apache-2.0。トークナイザはCC-BY-SA-4.0) |
 | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | Zenzaiの推論バックエンド |
 | [fcitx/fcitx5](https://github.com/fcitx/fcitx5) | インプットメソッドフレームワーク (Fcitx 5フロントエンド) |
 | [ibus/ibus](https://github.com/ibus/ibus) | インプットメソッドフレームワーク (IBusフロントエンド) |

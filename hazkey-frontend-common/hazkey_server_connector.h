@@ -155,10 +155,13 @@ class HazkeyServerConnector {
      *
      * @param text 挿入する文字列
      * @param bypassKeymap trueならキーマップを適用せず、入力テーブルへそのまま渡す (テンキーの入力用)
+     * @param jisKanaKey 届いた文字だけでは決まらない、JISかな配列のキーの種類
      * @details 送信前に読み取りキャッシュを無効化する
      *          応答失敗時は記録だけ残し、状態を変更しない
      */
-    void inputChar(std::string text, bool bypassKeymap = false);
+    void inputChar(std::string text, bool bypassKeymap = false,
+                   hazkey::commands::InputChar::JisKanaKey jisKanaKey =
+                       hazkey::commands::InputChar::JIS_KANA_KEY_UNSPECIFIED);
 
     /**
      * @brief [Shift]キー押下と解放を報告する
@@ -174,14 +177,28 @@ class HazkeyServerConnector {
     void shiftKeyEvent(bool isRelease, bool alone = true);
 
     /**
-     * @brief 直接入力方式かどうかを返す
+     * @brief 現在の入力モードを返す
      *
-     * @return 直接入力ならtrue
-     *         失敗時と非直接時はfalse
+     * @return 入力モード、失敗時はNORMAL
      * @details SUCCESS応答だけをキャッシュする
      *          状態変更RPCと再接続で無効化する
      */
+    hazkey::commands::CurrentInputModeInfo::InputMode currentInputMode();
+
+    /**
+     * @brief 直接入力方式 (半角または全角) かどうかを返す
+     *
+     * @return 直接入力ならtrue
+     *         失敗時と非直接時はfalse
+     */
     bool currentInputModeIsDirect();
+
+    /**
+     * @brief 全角の直接入力と通常入力を切り替える
+     *
+     * @details 送信前に読み取りキャッシュを無効化する
+     */
+    void toggleFullwidthDirect();
 
     /**
      * @brief カーソル左を1文字削除する
@@ -544,7 +561,7 @@ class HazkeyServerConnector {
      std::optional<hazkey::commands::CandidatesResult> cachedCandidatesSuggestFocused_;   ///< 変換モード (フォーカス済みサジェスト) 候補のキャッシュ
      std::optional<hazkey::commands::CandidatesResult> cachedCandidatesFull_;             ///< 全文候補のキャッシュ
      int lastCandidatesMode_ = -1;                                                        ///< 最後にサーバへ問い合わせた候補モード (0=未フォーカス、1=変換モード、2=全文、-1=なし)
-     std::optional<bool> cachedInputModeDirect_;                                          ///< 直接入力かどうかのキャッシュ
+     std::optional<hazkey::commands::CurrentInputModeInfo::InputMode> cachedInputMode_;   ///< 入力モードのキャッシュ
 
      // 周辺文脈
      std::optional<std::pair<std::string, int>> lastSentContext_;                         ///< この接続で最後に送信に成功した文脈と基準位置 (組成開始・設定保存・再接続で破棄)
