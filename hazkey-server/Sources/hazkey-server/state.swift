@@ -3378,7 +3378,10 @@ class HazkeyServerState {
             } else if usePrediction {
                 // 未フォーカスでは全体で numSuggestions 件までしか表示しないため、
                 // 非補完的な予測候補の除去と重複排除で減る分の余裕として2倍だけ要求する
-                return suggestionLimit * 2
+                // ただし既定の numSuggestions が10件になったため、2倍の20件要求は
+                // 主変換をタイポ訂正の時間予算 (50ms) 超えにしやすく、訂正自体が省略される
+                // 表示上限の最大値である10件で頭打ちにし、小さい上限での余裕は従来通り保つ
+                return min(suggestionLimit * 2, 10)
             } else if is_suggest {
                 return Int(serverConfig.currentProfile.numSuggestions)
             } else {
@@ -3907,17 +3910,28 @@ class HazkeyServerState {
                 var insertionIndex =
                     usePrediction ? clientCandidates.count : min(1, clientCandidates.count)
                 for correction in preferred where !fullReadingAppendedTexts.contains(correction.candidate.text) {
-                    // 未フォーカスでは全体で numSuggestions 件までのため、枠が余っている場合だけ末尾へ足す
-                    // (優先順位の低いタイポ修正のために通常変換を押し出さない)
-                    if usePrediction && !focused && clientCandidates.count >= suggestionLimit {
-                        break
-                    }
-                    // 変換モードではタイポ修正を追加段として後ろへ足すため、通常変換を押し出さない
-                    let needsPushout = is_suggest && !usePrediction && clientCandidates.count >= N_best
-                    let hasPushable = !needsPushout
-                        || clientCandidates.indices.contains {
-                            Int32($0) != candidatesResult.liveTextIndex && !clientCandidates[$0].isTypoCorrection
+                    // 未フォーカスでは全体で numSuggestions 件までのため、枠が埋まっている場合は
+                    // 2段目と同じく末尾の優先順位の低い候補を押し出して4段目の枠を確保する
+                    // (枠が余る場合だけ足す形では、既定10件を予測・通常変換が埋め切ると
+                    //  提示が決まった訂正が常に入らなくなる)
+                    // 変換モード (focused) ではタイポ修正を追加段として後ろへ足すため、押し出さない
+                    let needsPushout =
+                        is_suggest && !focused
+                        && clientCandidates.count >= (usePrediction ? suggestionLimit : N_best)
+                    // ライブ候補・ユーザ辞書の完全一致・既に入った訂正候補は押し出さない
+                    func isPushable(_ index: Int) -> Bool {
+                        guard Int32(index) != candidatesResult.liveTextIndex,
+                            !clientCandidates[index].isTypoCorrection
+                        else { return false }
+                        if serverCandidates.indices.contains(index),
+                            case .fromUserDict = serverCandidates[index]
+                        {
+                            return false
                         }
+                        return true
+                    }
+                    let hasPushable = !needsPushout
+                        || clientCandidates.indices.contains(where: isPushable)
                     guard hasPushable else { break }
                     appendedTexts.insert(correction.candidate.text)
                     fullReadingAppendedTexts.insert(correction.candidate.text)
@@ -3934,9 +3948,7 @@ class HazkeyServerState {
                     insertionIndex += 1
                     // サジェストは候補数に上限があるため、挿入で押し出された末尾の非訂正・非ライブ候補を除去して上限を保つ
                     if needsPushout,
-                        let removalIndex = clientCandidates.indices.reversed().first(where: {
-                            !clientCandidates[$0].isTypoCorrection && Int32($0) != candidatesResult.liveTextIndex
-                        })
+                        let removalIndex = clientCandidates.indices.reversed().first(where: isPushable)
                     {
                         clientCandidates.remove(at: removalIndex)
                         serverCandidates.remove(at: removalIndex)
