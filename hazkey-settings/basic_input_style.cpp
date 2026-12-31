@@ -316,6 +316,21 @@ BasicInputStylePlan buildBasicInputStylePlan(const BasicInputStyleSelection& sel
     return plan;
 }
 
+bool hasJisKanaKeymap(const QVector<BasicProfileEntry>& enabledKeymaps)
+{
+    for (const BasicProfileEntry& entry : enabledKeymaps) {
+        if (!entry.isBuiltin) {
+            continue;
+        }
+        // サーバと同じく、ファイル名が空なら名前を識別子とする
+        const QString identifier = entry.filename.isEmpty() ? entry.name : entry.filename;
+        if (identifier == jisKana) {
+            return true;
+        }
+    }
+    return false;
+}
+
 BasicInputStyleProjection projectBasicInputStyle(const QString& submodeEntryPointChars,
                                                  const QVector<BasicProfileEntry>& enabledKeymaps,
                                                  const QVector<BasicProfileEntry>& enabledTables)

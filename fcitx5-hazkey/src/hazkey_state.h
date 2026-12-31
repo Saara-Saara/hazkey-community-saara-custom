@@ -424,6 +424,7 @@ class HazkeyState : public InputContextProperty {
     std::string pinNotice_;                            ///< 固定できなかった理由 (次のキー押下まで補助表示に出す)
     bool candidateDigitSelectAndCommit_ = true;        ///< 候補選択中の数字キーで確定するか (falseはカーソル移動のみ)
     bool kanaDigitRowInput_ = false;                   ///< 候補選択中もメインキーの数字段でかなを入力するか
+    bool jisKanaKeymapEnabled_ = false;                ///< 組み込みの「JIS Kana」が有効か
     hazkey::config::Profile::KeypadInputMode keypadInputMode_ =
         hazkey::config::Profile::KEYPAD_INPUT_PASSTHROUGH;  ///< テンキーの文字キーの入力方法 (IMEの素通り・半角・全角)
     hazkey::config::Profile_AutoConvertMode cachedAutoConvertMode_ =

@@ -32,10 +32,7 @@ hazkey::commands::InputChar::JisKanaKey jisKanaKeyFor(uint32_t keysym,
     return InputChar::JIS_KANA_KEY_UNSPECIFIED;
 }
 
-bool kanaDigitRowInputEnabled(const hazkey::config::Profile& profile) {
-    if (profile.has_kana_digit_row_input() && !profile.kana_digit_row_input()) {
-        return false;
-    }
+bool jisKanaKeymapEnabled(const hazkey::config::Profile& profile) {
     for (const auto& keymap : profile.enabled_keymaps()) {
         // サーバと同じく、組み込みキーマップはファイル名で選び、空の場合は名前で選ぶ
         const auto& identifier =
@@ -45,6 +42,13 @@ bool kanaDigitRowInputEnabled(const hazkey::config::Profile& profile) {
         }
     }
     return false;
+}
+
+bool kanaDigitRowInputEnabled(const hazkey::config::Profile& profile) {
+    if (profile.has_kana_digit_row_input() && !profile.kana_digit_row_input()) {
+        return false;
+    }
+    return jisKanaKeymapEnabled(profile);
 }
 
 }  // namespace hazkey::frontend
