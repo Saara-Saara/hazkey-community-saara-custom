@@ -31,6 +31,13 @@ hazkey::commands::InputChar::JisKanaKey jisKanaKeyFor(uint32_t keysym,
                                                       bool shift);
 
 /**
+ * @brief 組み込みの「JIS Kana」が有効かを返す
+ * @param profile サーバから読み込んだプロファイル
+ * @return 組み込みの「JIS Kana」が有効であればtrue
+ */
+bool jisKanaKeymapEnabled(const hazkey::config::Profile& profile);
+
+/**
  * @brief 候補の選択中も、メインキーの数字段でかなを入力するかを返す
  * @param profile サーバから読み込んだプロファイル
  * @return 組み込みの「JIS Kana」が有効で、kana_digit_row_inputがfalseでなければtrue

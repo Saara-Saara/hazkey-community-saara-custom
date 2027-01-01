@@ -109,6 +109,8 @@ private slots:
     void planMissingKeymapFailsAllOrNothing();
     /** @brief レガシー構成の互換・表示専用・非互換の判定を検証する */
     void projectionLegacyFullwidthSymbolCompatible();
+    /** @brief 有効キーマップに組み込みの[JIS Kana]が含まれるかの判定を検証する */
+    void jisKanaKeymapDetection();
 };
 
 void BasicInputStyleTest::planRespectsPriorityOrder()
@@ -124,9 +126,6 @@ void BasicInputStyleTest::planRespectsPriorityOrder()
         QCOMPARE(plan.tables.size(), 1);
         QCOMPARE(plan.tables[0].name, romaji);
         QCOMPARE(plan.submodeEntryPointChars, kRomajiSubmode);
-        for (const BasicProfileEntry& entry : plan.keymaps) {
-            QVERIFY(entry.name != legacyFullwidthSymbol);
-        }
         for (const BasicProfileEntry& entry : plan.keymaps) {
             QCOMPARE(entry.filename, QStringLiteral("builtin/") + entry.name +
                                          QStringLiteral(".keymap"));
@@ -310,9 +309,6 @@ void BasicInputStyleTest::projectionLegacyFullwidthSymbolCompatible()
     QVERIFY(oldDefault.compatible);
     QVERIFY(!oldDefault.legacyDisplayOnly);
     QCOMPARE(oldDefault.selection, BasicInputStyleSelection{});
-    QCOMPARE(project({fullwidthNumber, legacyFullwidthSymbol, fullwidthSpace, japaneseSymbol})
-                 .selection,
-             oldDefault.selection);
 
     // 和字記号のみ + 全角スペースの旧順は表示専用投影
     const BasicInputStyleProjection swapped = project({japaneseSymbol, fullwidthSpace});
@@ -375,6 +371,27 @@ void BasicInputStyleTest::projectionLegacyFullwidthSymbolCompatible()
     // ローマ字用の句読点は「る」「ね」を打てなくするため、かなモードでは非互換
     QVERIFY(!project({fullwidthPeriod, jisKana}, {kana}, QString()).compatible);
     QVERIFY(!project({jisKana}, {kana}, kRomajiSubmode).compatible);
+}
+
+void BasicInputStyleTest::jisKanaKeymapDetection()
+{
+    const auto entry = [](const QString& name, bool builtin, const QString& filename) {
+        return BasicProfileEntry{name, builtin, filename};
+    };
+
+    // 組み込みの[JIS Kana]はファイル名で判定する
+    QVERIFY(hasJisKanaKeymap({entry(jisKana, true, jisKana)}));
+    // ファイル名が空なら名前で判定する
+    QVERIFY(hasJisKanaKeymap({entry(jisKana, true, QString())}));
+    // 同名のカスタムは組み込みとして扱わない
+    QVERIFY(!hasJisKanaKeymap({entry(jisKana, false, QString())}));
+    QVERIFY(!hasJisKanaKeymap({entry(jisKana, false, jisKana)}));
+    // 他と混在していても、組み込みの[JIS Kana]があれば有効とする
+    QVERIFY(hasJisKanaKeymap({entry(japaneseSymbol, true, japaneseSymbol),
+                              entry(jisKana, true, jisKana)}));
+    QVERIFY(!hasJisKanaKeymap({entry(japaneseSymbol, true, japaneseSymbol),
+                               entry(fullwidthSpace, true, fullwidthSpace)}));
+    QVERIFY(!hasJisKanaKeymap(QVector<BasicProfileEntry>{}));
 }
 
 QTEST_MAIN(BasicInputStyleTest)

@@ -1284,9 +1284,15 @@ gboolean HazkeyState::candidateKeyEvent(guint keyval, guint keycode,
         return FALSE;
     }
     // メインキーの数字段でかなを入力する設定では、候補の番号として扱わない (テンキーと直接入力は対象外)
+    // 「JIS Kana」が有効なら、設定がOFFでも[Shift] + [0]は「を」を入力する
     const bool isDigitRow = keyval >= IBUS_KEY_0 && keyval <= IBUS_KEY_9;
-    const bool digitRowTypesKana = kanaDigitRowInput_ && isDigitRow &&
-                                   !server_.currentInputModeIsDirect();
+    const bool digitRowTypesKana =
+        isDigitRow &&
+        (kanaDigitRowInput_ ||
+         (jisKanaKeymapEnabled_ &&
+          hazkey::frontend::jisKanaKeyFor(keyval, keycode, shift) ==
+              hazkey::commands::InputChar::JIS_KANA_KEY_WO)) &&
+        !server_.currentInputModeIsDirect();
     if (const auto localIndex = digitRowTypesKana
                                     ? std::nullopt
                                     : candidateDigitIndex(keyval, state)) {
@@ -1412,6 +1418,7 @@ void HazkeyState::loadServerProfile() {
     cachedRightContext_ = false;
     candidateDigitKeyMovesCursor_ = false;
     kanaDigitRowInput_ = false;
+    jisKanaKeymapEnabled_ = false;
     keypadInputMode_ = hazkey::config::Profile::KEYPAD_INPUT_PASSTHROUGH;
     const auto configOpt = server_.getServerConfig();
     if (!configOpt.has_value() || configOpt->profiles_size() == 0) {
@@ -1420,6 +1427,8 @@ void HazkeyState::loadServerProfile() {
     const auto& profile = configOpt->profiles(0);
     keypadInputMode_ = hazkey::frontend::normalizeKeypadInputMode(profile);
     kanaDigitRowInput_ = hazkey::frontend::kanaDigitRowInputEnabled(profile);
+    jisKanaKeymapEnabled_ =
+        hazkey::frontend::jisKanaKeymapEnabled(profile);
     candidateDigitKeyMovesCursor_ =
         profile.has_candidate_digit_key_action() &&
         profile.candidate_digit_key_action() ==

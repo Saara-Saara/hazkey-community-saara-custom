@@ -702,8 +702,11 @@ Number keys on the numeric keypad are included.</string>
              <item row="2" column="0" colspan="2">
               <widget class="QCheckBox" name="kanaDigitRowInput">
                <property name="toolTip">
-                <string>When checked, the number row commits the selected candidate and continues typing kana.
-To select a candidate by number, use Alt + 1-9 or the numeric keypad.</string>
+                <string>Available only when Main input style is JIS Kana.
+When checked, the number row commits the selected candidate and continues typing kana.
+When unchecked, the number row selects a candidate and follows "Number keys in candidate list".
+Alt + 1-9 always selects and immediately commits the candidate.
+The numeric keypad always follows "Number keys in candidate list".</string>
                </property>
                <property name="text">
                 <string>Type kana with the number row while selecting a candidate (Kana mode)</string>

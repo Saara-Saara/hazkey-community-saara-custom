@@ -784,9 +784,16 @@ void HazkeyState::candidateKeyEvent(
         return event.filterAndAccept();
     }
     // メインキーの数字段でかなを入力する設定では、候補の番号として扱わない (テンキーと直接入力は対象外)
+    // JISかなの[Shift] + [0] (「を」) は、keysymが[0]と同じ配列があるため、設定に関係なく候補の番号として扱わない
     const KeySym rawSym = event.rawKey().sym();
+    const auto composingInput = composingInputForEvent(event);
+    const bool shiftZeroTypesWo =
+        jisKanaKeymapEnabled_ && composingInput &&
+        composingInput->jisKanaKey ==
+            hazkey::commands::InputChar::JIS_KANA_KEY_WO;
     const bool digitRowTypesKana =
-        kanaDigitRowInput_ && rawSym >= FcitxKey_0 && rawSym <= FcitxKey_9 &&
+        (shiftZeroTypesWo || (kanaDigitRowInput_ && rawSym >= FcitxKey_0 &&
+                              rawSym <= FcitxKey_9)) &&
         !engine_->server().currentInputModeIsDirect();
 
     std::vector<std::string> preedit;
@@ -900,7 +907,7 @@ void HazkeyState::candidateKeyEvent(
                     preedit_.text(), currentListIsSuggest_);
                 commitBeforeKeypadPassthrough(/*completeLivePreedit=*/false);
                 return event.filter();
-            } else if (const auto input = composingInputForEvent(event)) {
+            } else if (composingInput) {
                 // 確定文字列と周辺テキストが遅れないよう保留中の更新を反映する
                 flushPendingRefresh();
                 auto committedText = preedit_.text();
@@ -919,9 +926,10 @@ void HazkeyState::candidateKeyEvent(
                 surroundingFreeze_ = carriedFreeze;
                 // 確定後もZenzaiの左文脈を最新に保つ
                 updateSurroundingText(committedText);
-                engine_->server().inputChar(input->text, input->bypassKeymap,
-                                            input->jisKanaKey);
-                if (input->bypassKeymap) {
+                engine_->server().inputChar(composingInput->text,
+                                            composingInput->bypassKeymap,
+                                            composingInput->jisKanaKey);
+                if (composingInput->bypassKeymap) {
                     // テンキーの入力は表示専用の更新を間引き、連続入力時の再描画をまとめる
                     scheduleCandidateRefresh(/*isSuggest=*/true);
                 } else {
@@ -1115,6 +1123,7 @@ void HazkeyState::loadServerProfile() {
     // フィールドが無い場合 (旧サーバ)・UNSPECIFIED・未知の値はIMEの素通りとして扱う
     keypadInputMode_ = hazkey::frontend::normalizeKeypadInputMode(profile);
     kanaDigitRowInput_ = hazkey::frontend::kanaDigitRowInputEnabled(profile);
+    jisKanaKeymapEnabled_ = hazkey::frontend::jisKanaKeymapEnabled(profile);
     cachedAutoConvertMode_ = profile.auto_convert_mode();
     cachedAuxTextMode_ = profile.aux_text_mode();
     using M = hazkey::config::Profile_AutoConvertMode;

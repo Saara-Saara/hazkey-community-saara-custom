@@ -1275,6 +1275,7 @@ class HazkeyState : public std::enable_shared_from_this<HazkeyState> {
     HotkeySpec undoCommitHotkey_{};             ///< 確定取消ホットキー (無効時は照合しない)
     bool candidateDigitKeyMovesCursor_ = false; ///< 候補選択中の数字キーはカーソル移動のみか (falseは選択して確定)
     bool kanaDigitRowInput_ = false;            ///< 候補選択中もメインキーの数字段でかなを入力するか
+    bool jisKanaKeymapEnabled_ = false;         ///< 組み込みの「JIS Kana」が有効か
     hazkey::commands::CurrentInputModeInfo::InputMode shownInputMode_ =
         hazkey::commands::CurrentInputModeInfo_InputMode_NORMAL;  ///< 入力モードの表示へ最後に反映した値
     hazkey::config::Profile::KeypadInputMode keypadInputMode_ = hazkey::config::Profile::KEYPAD_INPUT_PASSTHROUGH;  ///< テンキーの入力方法 (素通し・半角・全角)
